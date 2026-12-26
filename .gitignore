@@ -1,0 +1,5 @@
+# Created when the script is run from this folder
+frame-settings.bin
+cities1000.txt
+update/
+*.log
