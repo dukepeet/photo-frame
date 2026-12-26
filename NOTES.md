@@ -30,6 +30,12 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   setup album on the page's list.
 - On Google, the album page opens and takes the PC's log, so the key works. Adding
   an album there hasn't been tried.
+- Whether Google shows the page a shared album the way it shows it to a PC. The
+  **Megnézve** column answers it: a time means yes, `Nem sikerült` means no. If no,
+  the PC reads the albums every 30 minutes and only the list and the button are quick.
+- Tested only against stand-ins too: the checksums, the minute check, and the pause
+  after a sync that didn't fully work. Not run at all: the changes to `-Install` and
+  `-Uninstall` that go with them.
 - An older installed copy updating itself, and the fallback from a version that
   crashes, last passed on a draft from before the web page and removal were
   added. They weren't re-run on what was pushed.
@@ -52,3 +58,14 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   the log would need a second one.
 - Telegram or email for adding albums: everyone would need the same app, or the
   script a mailbox to read.
+- Opening the home network so the PC can be told to sync from outside: too much
+  exposure for a photo frame, when the PC can ask the page every minute instead.
+- A CSV file in Drive for the checksums: the page would need access to all of Drive,
+  and it would be a second copy of the list. Publishing the sheet as CSV would show
+  the album links to anyone with its address.
+- Comparing the date of the latest photo instead of a checksum: an old photo added
+  today doesn't move it, and neither do most deletions.
+- A timed trigger in Apps Script for the checksums: it needs one more permission and
+  runs while the PC is off, when nobody reads them.
+- Waiting before a removal, or reading the album twice, in case Google sends half a
+  list: it has never been seen, and the next sync would bring the photos back.

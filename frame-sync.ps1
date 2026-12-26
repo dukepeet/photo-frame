@@ -17,7 +17,8 @@ C:\Program Files\frame-sync, which only administrators can open.
 
 With the web page in album-page.gs set up, the album given here goes on its list,
 anyone given its address can add more or switch any of them off, and the log is
-copied to the Google Sheet behind it.
+copied to the Google Sheet behind it. The PC then asks the page every minute and
+syncs when its answer is new; the page watches the albums for new photos.
 
 What leaves the albums is removed from the frame too, but only what this script
 put there. The albums themselves are never changed. They are read through
@@ -134,8 +135,8 @@ public static class FrameSync {
 '@
 [FrameSync]::Start()
 
-function Get-Web([string]$Url, [string]$Form) {
-  $r = [Net.HttpWebRequest]::Create($Url); $r.Timeout = 30000
+function Get-Web([string]$Url, [string]$Form, [int]$Seconds = 30) {
+  $r = [Net.HttpWebRequest]::Create($Url); $r.Timeout = $Seconds * 1000
   $r.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'; $r.AutomaticDecompression = 'GZip, Deflate'
   if ($Form) {
     $b = [Text.Encoding]::ASCII.GetBytes($Form); $r.Method = 'POST'; $r.ContentType = 'application/x-www-form-urlencoded;charset=UTF-8'
@@ -154,6 +155,7 @@ function Get-Video([string]$Url) {   # Google's MP4 copies: 720p suits the frame
     try { $v = Get-Web "$Url=$size"; if ($v.Type -like 'video/*') { return , $v.Bytes }; $why = "Google sent $($v.Type)" }
     catch { $why = $_.Exception.GetBaseException().Message }
   }
+  if ($why -like '*over the limit*') { throw $why }
   throw "Couldn't get the video; Google may still be processing it. ($why)"
 }
 
@@ -288,59 +290,125 @@ function Read-Settings {
 function Invoke-Page([string]$Text, [string]$Main) {   # reads the album list from the web page, or sends it the log or the album given at setup
   $form = 'key=' + [uri]::EscapeDataString($Settings.Key)
   $send = if ($Text) { '&log=' + [Net.WebUtility]::UrlEncode($Text) } elseif ($Main) { '&main=' + [Net.WebUtility]::UrlEncode($Main) }
-  $bytes = if ($send) { (Get-Web $Settings.Page "$form$send").Bytes } else { (Get-Web "$($Settings.Page)?$form").Bytes }
+  # Now and then the page reads the albums before it answers, which takes longer.
+  $bytes = if ($send) { (Get-Web $Settings.Page "$form$send" -Seconds 120).Bytes } else { (Get-Web "$($Settings.Page)?$form" -Seconds 120).Bytes }
   try { $answer = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json } catch { throw "It didn't answer as expected. Is it deployed with access for Anyone?" }
   if ($answer.error) { throw "It answered: $($answer.error)." }
   $answer
 }
 
-function Get-Albums {   # name -> share link: the albums switched on on the web page or, without a page, the one given at setup
+function Read-Page {   # the page's answer, once the album given at setup is on its list. From then on the list decides
+  $answer = Invoke-Page
+  if ($answer.PSObject.Properties['main'] -and $answer.main -cne $Settings.Album) { $answer = Invoke-Page -Main $Settings.Album }
+  if (-not $answer.PSObject.Properties['albums']) { throw 'It sent no list.' }
+  $answer
+}
+
+function Get-Albums($Answer) {   # name -> share link: the albums switched on on the web page or, without a page, the one given at setup
   $list = [ordered]@{}
   if ($OnlyAlbum) { $list['album'] = $OnlyAlbum; return $list }
-  if (-not $Settings.Page) { $list['main album'] = $Settings.Album }
-  else {
-    try {
-      $answer = Invoke-Page
-      # The page puts the album given at setup on its list, once. From then on the list decides. An older page can't, so then it stays on here.
-      if ($answer.PSObject.Properties['main'] -and $answer.main -cne $Settings.Album) { $answer = Invoke-Page -Main $Settings.Album }
-      if (-not $answer.PSObject.Properties['albums']) { throw 'It sent no list.' }
-      if ($answer.main -cne $Settings.Album) { $list['main album'] = $Settings.Album }
-      foreach ($a in $answer.albums) {
-        if ($a.link -notmatch "^$AlbumLink$" -or $list.Values -contains $a.link) { continue }
-        $name = "$($a.name)"; while (-not $name -or $list.Contains($name)) { $name += ' +' }; $list[$name] = $a.link
-      }
-    } catch { $script:Partial++; Say "WARNING: couldn't read the album list from the web page. $($_.Exception.GetBaseException().Message)" }
+  # An older page can't put the album given at setup on its list, so then it stays on here.
+  if (-not $Answer -or $Answer.main -cne $Settings.Album) { $list['main album'] = $Settings.Album }
+  foreach ($a in $Answer.albums) {
+    if ($a.link -notmatch "^$AlbumLink$" -or $list.Values -contains $a.link) { continue }
+    $name = "$($a.name)"; while (-not $name -or $list.Contains($name)) { $name += ' +' }; $list[$name] = $a.link
   }
   $list
 }
 
-function Remove-Gone([string[]]$Gone) {   # what has been missing for 20 minutes or more, so one odd answer from Google removes nothing
-  $file = Join-Path $(if ($Log) { Split-Path -Parent $Log } else { $Data }) 'missing.txt'; $since = @{}; $keep = @(); $waiting = 0
-  if (Test-Path $file) { foreach ($line in [IO.File]::ReadAllLines($file)) { $at, $name = $line -split ' ', 2; if ($name) { $since[$name] = [long]$at } } }
-  $now = [long]([DateTime]::UtcNow - [datetime]'1970-01-01').TotalMinutes
-  foreach ($name in $Gone) {
-    if (-not $since.ContainsKey($name)) { $since[$name] = $now }
-    if ($now - $since[$name] -lt 20) { $waiting++; $keep += "$($since[$name]) $name"; continue }
-    try {
-      [void](Invoke-Frame DELETE "$Folder/$name" -Ok 200, 202, 204, 404); $script:Removed++
-      $when = [datetime]::ParseExact($name.Substring(0, 15), 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
-      Say "Removed: $(if ($name -like '*.mp4*') { 'video' } else { 'photo' }) from $($when.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture))"
-    } catch { $script:Failed++; $keep += "$($since[$name]) $name"; Say "FAILED to remove ${name}: $_" }
+function Read-Albums($Albums) {   # everything in the albums. $Partial counts what couldn't be read in full
+  $script:Partial = 0; $broken = 0
+  foreach ($name in @($Albums.Keys)) {
+    try { $found = @(Read-Album $Albums[$name]); if ($Check -or $Albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" }; $found }
+    catch { $broken++; Say "FAILED ${name}: $_" }
   }
-  [IO.File]::WriteAllLines($file, [string[]]$keep)
-  if ($waiting) { Say "No longer in an album: $waiting. They will be removed next time if they are still missing." }
+  if ($broken -and $broken -eq $Albums.Count) { throw 'No album could be read.' }   # no albums at all is fine: they can all be off
+  $script:Partial += $broken
 }
 
+function Sync-Frame($Albums, [string[]]$Have) {   # makes the frame match the albums. $Have: what is on it now
+  $items = @(Read-Albums $Albums); $names = @{}; $sent = 0; $skipped = 0; $removed = 0; $failed = 0
+  $all = @($items | Where-Object { -not $names[$_.Name] -and ($names[$_.Name] = $true) })   # an item can be in two albums
+  $new = @($all | Where-Object { $_.Name -notin $Have } | Sort-Object Video, Taken)         # photos first, as videos take longer
+  foreach ($p in $new) {
+    try {
+      $when = $p.Taken.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture)
+      $place = if (-not $p.Video) { Get-Place (Get-Web "$($p.Url)=d").Bytes }
+      $text = @($p.Who, $when, $place | Where-Object { $_ }) -join "  $([char]0xB7)  "
+      if ($p.Video) { $bytes = Get-Video $p.Url; $text = "video  $([char]0xB7)  $text" } else { $bytes = Add-Caption (Get-Web "$($p.Url)=w1920-h1920").Bytes $text }
+      # A temporary name first, so an interrupted transfer never looks finished.
+      [void](Invoke-Frame PUT "$Folder/$($p.Name).part" $bytes)
+      [void](Invoke-Frame MOVE "$Folder/$($p.Name).part" -Headers @{ Destination = "https://$Frame/webdav/$Folder/$($p.Name)"; Overwrite = 'T' })
+      Say "Sent: $text"
+      $sent++
+    } catch {
+      if ("$_" -like '*over the limit*') { $skipped++; Say "Skipped $($p.Name): $_" }   # trying again soon wouldn't help
+      else { $failed++; Say "FAILED $($p.Name): $_" }
+    }
+  }
+  if (-not $OnlyAlbum) {
+    $gone = @($Have | Where-Object { $_ -match '^\d{8}-\d{6}_[0-9a-f]{12}\.(jpg|mp4)(\.part)?$' -and -not $names[$_] })   # only names this script gives
+    if ($Partial -and $gone) { Say 'Nothing removed this time, because not every album could be read in full.'; $gone = @() }
+    foreach ($name in $gone) {
+      try {
+        [void](Invoke-Frame DELETE "$Folder/$name" -Ok 200, 202, 204, 404); $removed++
+        $when = [datetime]::ParseExact($name.Substring(0, 15), 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+        Say "Removed: $(if ($name -like '*.mp4*') { 'video' } else { 'photo' }) from $($when.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture))"
+      } catch { $failed++; Say "FAILED to remove ${name}: $_" }
+    }
+  }
+  Say "Done: $sent new, $($all.Count - $new.Count) already there, $removed removed, $failed failed$(if ($skipped) { ", $skipped too big" })"
+  $script:code = if ($failed + $Partial) { 3 } else { 0 }
+}
+
+# The background task's part. Every minute it asks the web page for its answer, and
+# syncs when that is new. It also syncs once a day, and every 30 minutes when the
+# last sync didn't fully work or when the answer can't show new photos: without a
+# page, or while the page has no checksum for an album. After 28 minutes it stops,
+# and the task starts it again with a fresh update check.
+function Watch-Page {
+  $file = Join-Path (Split-Path -Parent $Log) 'last.txt'; $until = (Get-Date).AddMinutes(28); $misses = 0
+  $last = @{ Seen = ''; At = 0; Clean = $false; Trouble = '' }   # the answer last synced, when, whether that fully worked, and what is known to be off
+  try { $saved = [IO.File]::ReadAllText($file) | ConvertFrom-Json; foreach ($k in 'Seen', 'At', 'Clean', 'Trouble') { $last[$k] = $saved.$k } } catch { }   # none yet
+  $save = { [IO.File]::WriteAllText($file, ($last | ConvertTo-Json)) }
+  while ($true) {
+    $step = 'page'; $answer = $null
+    try {
+      if ($Settings.Page) { $answer = Read-Page }
+      $misses = 0; $step = 'frame'
+      $seen = if ($answer) { Get-Hash ($answer | ConvertTo-Json -Depth 5 -Compress) } else { 'no page' }
+      $blind = -not $answer -or @($answer.albums | Where-Object { -not $_.sum }).Count
+      $now = [long]([DateTime]::UtcNow - [datetime]'1970-01-01').TotalMinutes
+      if ($seen -ne $last.Seen -or $now - $last.At -ge $(if ($blind -or -not $last.Clean) { 30 } else { 1440 })) {
+        $have = @(Get-FrameFiles)   # first, so that nothing is asked of Google while the frame is off
+        $step = 'sync'; $last = @{ Seen = $seen; At = $now; Clean = $false; Trouble = '' }
+        Sync-Frame (Get-Albums $answer) $have
+        $last.Clean = $code -eq 0; & $save; Send-Log
+      } elseif ($last.Trouble) { $last.Trouble = ''; & $save }
+    } catch {
+      if ($step -eq 'page') { $misses++ }
+      # The page or the frame being away is written down once, and the page only after 10 minutes. It is tried again every minute.
+      if ($step -eq 'sync' -or ($last.Trouble -ne $step -and ($step -eq 'frame' -or $misses -eq 10 -or -not $last.At))) {
+        Say "ERROR: $(if ($step -eq 'page') { "Couldn't read the album list from the web page. " })$_"
+        $script:code = 2; if ($step -ne 'sync') { $last.Trouble = $step }; & $save; if ($step -ne 'page') { Send-Log }
+      }
+    }
+    if ((Get-Date) -ge $until) { return }
+    Start-Sleep 60
+  }
+}
+
+function Get-Hash([string]$Text) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))) }
+
 function Send-Log {   # copies the log to the sheet when this run differs from the last one copied, and once a day as a sign of life
-  if (-not ($Worker -and $Log -and $Settings.Page)) { return }
+  if (-not ($Settings.Page -and (Test-Path $Log))) { return }
   try {
     $tail = @(Get-Content $Log -Encoding UTF8 -Tail 400 | ForEach-Object { "$_" }); $run = @()
     for ($i = $tail.Count - 1; $i -ge 0; $i--) {   # back to the end of the run before, so what the updater wrote counts too
       $line = $tail[$i] -replace '^\S+ \S+  '
       if ($run.Count -and $line -match '^(Done|ERROR): ') { break }; $run = @($line) + $run
     }
-    $bytes = [Text.Encoding]::UTF8.GetBytes($run -join "`n")
-    $now = (Get-Date -Format 'yyyy-MM-dd') + ' ' + [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
+    $now = (Get-Date -Format 'yyyy-MM-dd') + ' ' + (Get-Hash ($run -join "`n"))
     $mark = Join-Path (Split-Path -Parent $Log) 'sent.txt'
     if ((Test-Path $mark) -and [IO.File]::ReadAllText($mark) -eq $now) { return }
     [void](Invoke-Page ($tail -join "`n"))
@@ -400,17 +468,16 @@ function Install-Task {
     [void](New-Item $d -ItemType Directory -Force)
     $acl = Get-Acl $d; $acl.AddAccessRule((& $allow 'S-1-5-19' 'Modify')); Set-Acl $d $acl
   }
-  Get-ChildItem $updateDir -File | Remove-Item   # start again from this copy
-  $target = Join-Path $InstallDir 'frame-sync.ps1'
-  if ($PSCommandPath -ne $target) { Copy-Item $PSCommandPath $target -Force }
   if ($Setup -or -not (Test-Path $SettingsFile)) { Start-Setup }
 
-  $logFile = Join-Path $logDir 'frame-sync.log'; if (Test-Path $logFile) { Remove-Item $logFile }
+  Remove-Task
+  Get-ChildItem $updateDir, $logDir -File | Remove-Item   # start again from this copy, with a full sync
+  $target = Join-Path $InstallDir 'frame-sync.ps1'; $logFile = Join-Path $logDir 'frame-sync.log'
+  if ($PSCommandPath -ne $target) { Copy-Item $PSCommandPath $target -Force }
   $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$target`" -Folder `"$Folder`" -UpdateUrl `"$UpdateUrl`" -Log `"$logFile`""
-  $boot = New-ScheduledTaskTrigger -AtStartup; $boot.Delay = 'PT2M'
   $task = @{
     Action    = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument $arguments
-    Trigger   = $boot, (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30) -RepetitionInterval (New-TimeSpan -Minutes 30))
+    Trigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)   # does nothing while it is running
     Principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount
     Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
   }
@@ -421,8 +488,13 @@ function Install-Task {
   if ($text) { $text | ForEach-Object { Say "  $_" } } else { throw 'The background run left no log, so it may not have started.' }
 }
 
-function Uninstall-Task {
+function Remove-Task {   # and what it has running, which stopping the task may leave behind
   if (Get-ScheduledTask $TaskName -ErrorAction SilentlyContinue) { Stop-ScheduledTask $TaskName; Unregister-ScheduledTask $TaskName -Confirm:$false }
+  Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$InstallDir*-Log*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+function Uninstall-Task {
+  Remove-Task
   if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
   Say 'Uninstalled. What is already on the frame stays there.'
 }
@@ -448,38 +520,11 @@ try {
     if (-not $Frame) { $Frame = $Settings.Frame }
   }
   if ($Check -and -not $OnlyAlbum -and -not $Settings) { throw 'Give the album link with -Album.' }
-  $Partial = 0; $albums = Get-Albums; $items = @(); $broken = 0
-  foreach ($name in @($albums.Keys)) {
-    try { $found = @(Read-Album $albums[$name]); $items += $found; if ($Check -or $albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" } }
-    catch { $broken++; Say "FAILED ${name}: $_" }
-  }
-  if ($broken -and $broken -eq $albums.Count) { throw 'No album could be read.' }   # no albums at all is fine: they can all be off
-  if ($Check) { exit 0 }
-  $have = @(Get-FrameFiles); $names = @{}; $Failed = 0; $Removed = 0
-  $all = @($items | Where-Object { -not $names[$_.Name] -and ($names[$_.Name] = $true) })   # an item can be in two albums
-  $new = @($all | Where-Object { $_.Name -notin $have } | Sort-Object Video, Taken)         # photos first, as videos take longer
-  $sent = 0
-  foreach ($p in $new) {
-    try {
-      $when = $p.Taken.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-      $place = if (-not $p.Video) { Get-Place (Get-Web "$($p.Url)=d").Bytes }
-      $text = @($p.Who, $when, $place | Where-Object { $_ }) -join "  $([char]0xB7)  "
-      if ($p.Video) { $bytes = Get-Video $p.Url; $text = "video  $([char]0xB7)  $text" } else { $bytes = Add-Caption (Get-Web "$($p.Url)=w1920-h1920").Bytes $text }
-      # A temporary name first, so an interrupted transfer never looks finished.
-      [void](Invoke-Frame PUT "$Folder/$($p.Name).part" $bytes)
-      [void](Invoke-Frame MOVE "$Folder/$($p.Name).part" -Headers @{ Destination = "https://$Frame/webdav/$Folder/$($p.Name)"; Overwrite = 'T' })
-      Say "Sent: $text"
-      $sent++
-    } catch { $Failed++; Say "FAILED $($p.Name): $_" }
-  }
-  if (-not $OnlyAlbum) {
-    $gone = @($have | Where-Object { $_ -match '^\d{8}-\d{6}_[0-9a-f]{12}\.(jpg|mp4)(\.part)?$' -and -not $names[$_] })   # only names this script gives
-    if (-not ($broken + $Partial)) { Remove-Gone $gone }
-    elseif ($gone) { Say 'Nothing removed this time, because not every album could be read in full.' }
-  }
-  Say "Done: $sent new, $($all.Count - $new.Count) already there, $Removed removed, $Failed failed"
-  $code = if ($Failed + $broken + $Partial) { 3 } else { 0 }
+  $code = 0
+  if ($Worker) { Send-Log; Watch-Page; exit $code }
+  $answer = if ($Settings.Page -and -not $OnlyAlbum) { Read-Page }
+  if ($Check) { [void]@(Read-Albums (Get-Albums $answer)); exit 0 }
+  Sync-Frame (Get-Albums $answer) @(Get-FrameFiles)
 } catch { Say "ERROR: $_"; if ($Pause) { [void](Read-Host 'Press Enter to close') }; $code = 2 }
-Send-Log
 exit $code
 # end of frame-sync

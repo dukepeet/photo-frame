@@ -5,17 +5,23 @@
  * Anyone.
  * After changing this code: Deploy > Manage deployments > Edit > New version.
  *
- * The sheet gets three tabs: Albumok (the list; "ki" in the last column keeps an
- * album off the frame, a deleted row takes it off the page too), Napló (the PC's
- * log, newest first) and Laptop (the key frame-sync.ps1 asks for, and the album
- * given at its setup, which is put on the list once). Functions ending in _ can't
- * be called from the page. A ' in front keeps the sheet from reading text as a
- * formula or a date.
+ * The PC asks for the list every minute and syncs when the answer differs from the
+ * one before. So that new photos change it too, the answer has a checksum of what
+ * is in each album, which this page works out again every half hour while the PC
+ * is asking.
+ *
+ * The sheet gets three tabs: Albumok (the list; "ki" under Be/ki keeps an album
+ * off the frame, a deleted row takes it off the page too; the last two columns are
+ * the checksum and when the album was last read, or why it couldn't be), Napló (the
+ * PC's log, newest first) and Laptop (the key frame-sync.ps1 asks for, the album
+ * given at its setup, which is put on the list once, and when someone last asked for
+ * a sync). Functions ending in _ can't be called from the page. A ' in front keeps
+ * the sheet from reading text as a formula or a date.
  *
  * @OnlyCurrentDoc
  */
 const LINK = /https:\/\/photos\.(?:app\.goo\.gl\/[\w-]+|google\.com\/share\/[^\s"'<>]+)/;
-const TABS = { Albumok: ['Mikor', 'Név', 'Link', 'Be/ki'], 'Napló': ['A laptop naplója, a legújabb felül'], Laptop: ['Kulcs', 'Átvett album'] };
+const TABS = { Albumok: ['Mikor', 'Név', 'Link', 'Be/ki', 'Ellenőrző', 'Megnézve'], 'Napló': ['A laptop naplója, a legújabb felül'], Laptop: ['Kulcs', 'Átvett album', 'Kérés'] };
 
 function doGet(e) {
   const key = e && e.parameter && e.parameter.key;
@@ -34,8 +40,67 @@ function doPost(e) {   // the PC sends its log, or the album given at its setup
   return json_({ ok: true });
 }
 
-function forPc_() {   // the albums that are on, and which setup album is already on the list
-  return { main: String(tab_('Laptop').getRange(2, 2).getValue()), albums: albums_().filter(a => a.on).map(a => ({ name: a.name, link: a.link })) };
+function forPc_() {   // the albums that are on, which setup album is already on the list, and when a sync was last asked for
+  try { look_(); } catch (e) { console.error(e); }   // the list matters more than the checksums
+  const [main, asked] = tab_('Laptop').getRange(2, 2, 1, 2).getValues()[0];
+  return { main: String(main), asked: String(asked), albums: albums_().filter(a => a.on).map(a => ({ name: a.name, link: a.link, sum: a.sum })) };
+}
+
+function look_() {   // brings the checksums up to date, for albums not read in the last half hour
+  const recent = CacheService.getScriptCache(), end = Date.now() + 20000;
+  for (const album of albums_()) {
+    if (!album.on || recent.get(album.link.slice(-200))) continue;
+    if (Date.now() > end) return;   // the PC is waiting; the rest can go when it asks again
+    recent.put(album.link.slice(-200), 'read', 1800);
+    const read = read_(album.link), lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      const now = albums_().find(a => a.link === album.link);   // its row may have moved while the album was read
+      if (now) tab_('Albumok').getRange(now.row, 5, 1, 2).setValues([[read.sum || now.sum, read.sum ? new Date() : 'Nem sikerült: ' + read.error]]);
+      SpreadsheetApp.flush();
+    } finally { lock.releaseLock(); }
+  }
+}
+
+function read_(link) {   // an album's checksum, or why there is none
+  for (let left = 2; ; left--) {
+    try {
+      const sum = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ids_(link).sort().join());
+      return { sum: 's' + Utilities.base64EncodeWebSafe(sum).slice(0, 12) };
+    } catch (e) {
+      if (e.gone || !left) return { gone: e.gone, error: e.message };
+      Utilities.sleep(2000);
+    }
+  }
+}
+
+function ids_(link) {   // the ids of everything in an album, read from its share page the way frame-sync.ps1 does it
+  let url = link, page, data;
+  for (let hops = 0; hops < 6; hops++) {   // by hand, because a long album needs the address it ends at
+    if (!/^https:\/\/photos\.(app\.goo\.gl|google\.com)\//.test(url)) throw new Error('a link nem a Google Fotókhoz vezet');
+    page = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
+    const next = page.getHeaders().Location;
+    if (!next || page.getResponseCode() >= 400) break;
+    url = next;
+  }
+  if (page.getResponseCode() === 404) throw Object.assign(new Error('a link nem nyílik meg'), { gone: true });
+  const items = part => (Array.isArray(part[1]) ? part[1] : []).filter(i => Array.isArray(i) && String(i[0]).startsWith('AF1Qip')).map(i => i[0]);
+  for (const m of page.getContentText().matchAll(/AF_initDataCallback\(\{key: 'ds:\d+'[\s\S]*?data:([\s\S]*?), sideChannel: \{\}\}\);<\/script>/g)) {
+    try { data = JSON.parse(m[1]); } catch (e) { continue; }
+    if (Array.isArray(data) && data.length >= 4 && items(data).length) break;
+    data = null;
+  }
+  if (!data) throw new Error('nem látszik benne kép (' + page.getResponseCode() + ')');
+  const ids = items(data), seen = {};
+  while (data[2]) {   // the page holds only the start of a long album
+    const token = String(data[2]), at = url.match(/\/share\/([^/?#]+)[^#]*[?&]key=([^&#]+)/);
+    if (!at || seen[token] || Object.keys(seen).length >= 200) throw new Error('a hosszú album vége nem olvasható');
+    seen[token] = true;
+    const ask = JSON.stringify([at[1], token, null, decodeURIComponent(at[2])]);
+    const text = UrlFetchApp.fetch('https://photos.google.com/_/PhotosUi/data/batchexecute', { method: 'post', payload: { 'f.req': JSON.stringify([[['snAcKc', ask]]]) } }).getContentText();
+    data = JSON.parse(JSON.parse(text.slice(text.indexOf('['))).find(row => row[1] === 'snAcKc')[2]);
+    ids.push(...items(data));
+  }
+  return ids;
 }
 
 function take_(main) {   // puts the PC's setup album on the list. Only once, so it can be switched off or deleted like the rest
@@ -56,6 +121,8 @@ function add(pasted, name) {   // called from the page
   if (!link) return { ok: false, text: /photos\.google\.com/.test(pasted)
     ? 'Ez a link csak neked nyílik meg. Az albumban nyomd meg a Megosztás gombot, és az ott létrehozott linket illeszd be.'
     : 'Ebben nem találok Google Fotók-linket. Így kezdődik: https://photos.app.goo.gl/' };
+  const read = read_(link);
+  if (read.gone) return { ok: false, text: 'Ez a link nem nyílik meg. Nézd meg, hogy az egészet kimásoltad-e, és hogy az albumban be van-e kapcsolva a linkmegosztás.' };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const all = albums_(), had = all.find(a => a.link === link);
@@ -66,9 +133,10 @@ function add(pasted, name) {   // called from the page
     }
     if (all.length >= 200) return { ok: false, text: 'Betelt a lista.' };
     const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Album ' + (all.length + 1);
-    tab_('Albumok').appendRow([new Date(), "'" + label, link, 'be']);
+    tab_('Albumok').appendRow([new Date(), "'" + label, link, 'be', read.sum || '', read.sum ? new Date() : 'Nem sikerült: ' + read.error]);
     SpreadsheetApp.flush();
-    return { ok: true, text: 'Kész! A képek fél órán belül elindulnak a képkeretre, ha a laptop be van kapcsolva.', list: list() };
+    CacheService.getScriptCache().put(link.slice(-200), 'read', 1800);
+    return { ok: true, text: 'Kész! A képek pár percen belül elindulnak a képkeretre, ha a laptop be van kapcsolva.', list: list() };
   } finally { lock.releaseLock(); }
 }
 
@@ -78,17 +146,22 @@ function turn(row, name, on) {   // called from the page: the switch next to an 
     const album = albums_().find(a => a.row === row && a.name === name);   // the sheet may have changed since the page was opened
     if (!album) return { ok: false, text: 'Közben megváltozott a lista. Ez a mostani, próbáld újra.', list: list() };
     set_(album, on === true);
-    return { ok: true, text: on === true ? 'Bekapcsolva. A képei fél órán belül elindulnak a képkeretre, ha a laptop be van kapcsolva.'
-      : 'Kikapcsolva. A képei nagyjából egy órán belül lekerülnek a képkeretről, ha a laptop be van kapcsolva.' };
+    return { ok: true, text: on === true ? 'Bekapcsolva. A képei pár percen belül elindulnak a képkeretre, ha a laptop be van kapcsolva.'
+      : 'Kikapcsolva. A képei pár percen belül lekerülnek a képkeretről, ha a laptop be van kapcsolva.' };
   } finally { lock.releaseLock(); }
+}
+
+function ask() {   // called from the page: a new value here changes the answer the PC gets, so it syncs
+  tab_('Laptop').getRange(2, 3).setValue(Date.now());
+  return 'Rendben! A laptop pár percen belül megnézi az albumokat, ha be van kapcsolva.';
 }
 
 function list() { return albums_().map(a => ({ row: a.row, name: a.name, on: a.on })); }   // called from the page; never sends the links
 
-function albums_() {   // an album is on unless its last column says "ki"; a link that is there twice counts once
+function albums_() {   // an album is on unless Be/ki says "ki"; a link that is there twice counts once
   return tab_('Albumok').getDataRange().getValues()
     .map((row, i) => ({ row: i + 1, name: String(row[1]).replace(/^'/, '').trim(), link: (String(row[2]).match(LINK) || [])[0],
-      on: String(row[3] || '').trim().toLowerCase() !== 'ki' }))
+      on: String(row[3] || '').trim().toLowerCase() !== 'ki', sum: String(row[4] || '') }))
     .filter((a, i, all) => a.link && all.findIndex(b => b.link === a.link) === i);
 }
 
@@ -135,7 +208,8 @@ const PAGE = `<!DOCTYPE html>
   <button id="send">Mehet a képkeretre</button>
 </form>
 <p id="answer" role="status"></p>
-<section id="have" hidden><h2>Albumok a képkereten</h2><p>Amit kikapcsolsz, lekerül a képkeretről, de a Google Fotókban megmarad.</p><p id="changed" role="status"></p><ul id="list"></ul></section>
+<section id="have" hidden><h2>Albumok a képkereten</h2><p>Amit kikapcsolsz, lekerül a képkeretről, de a Google Fotókban megmarad.</p><p id="changed" role="status"></p><ul id="list"></ul>
+<p>Az új képek maguktól is elindulnak, nagyjából fél órán belül.</p><button id="ask">Új képek keresése most</button><p id="asked" role="status"></p></section>
 <script>
   const $ = id => document.getElementById(id);
   const make = (tag, inside) => { const el = document.createElement(tag); el.append(...inside); return el };
@@ -159,6 +233,13 @@ const PAGE = `<!DOCTYPE html>
       .withSuccessHandler(r => { $('send').disabled = false; say(r.text, r.ok); if (r.list) show(r.list); if (r.ok) $('form').reset() })
       .withFailureHandler(() => { $('send').disabled = false; say('Most nem sikerült. Próbáld újra egy perc múlva.', false) })
       .add($('link').value, $('name').value);
+  };
+  $('ask').onclick = () => {
+    $('ask').disabled = true; $('asked').className = ''; $('asked').textContent = 'Küldöm…';
+    google.script.run
+      .withSuccessHandler(text => { $('ask').disabled = false; say(text, true, $('asked')) })
+      .withFailureHandler(() => { $('ask').disabled = false; say('Most nem sikerült. Próbáld újra egy perc múlva.', false, $('asked')) })
+      .ask();
   };
   google.script.run.withSuccessHandler(show).list();
 </script></body></html>`;
