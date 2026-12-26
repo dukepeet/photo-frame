@@ -27,6 +27,11 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 - Tested only against stand-ins, not Google or the frame: albums longer than one
   page, videos, removal, and the switches on the album page.
+- The album page itself has only run behind a stand-in for Google Sheets: adding
+  an album, the key check and the log upload have no result from Google on record.
+- An older installed copy updating itself, and the fallback from a version that
+  crashes, last passed on a draft from before the web page and removal were
+  added. They weren't re-run on what was pushed.
 
 ## Rejected
 
@@ -44,3 +49,5 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   couldn't add albums, and its token would expire.
 - A Google Form for adding albums: it can't show what is already on the list, and
   the log would need a second one.
+- Telegram or email for adding albums: everyone would need the same app, or the
+  script a mailbox to read.
