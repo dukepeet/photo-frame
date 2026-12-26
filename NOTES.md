@@ -18,7 +18,6 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - After a restart, Slideshow is on screen in about 75 seconds, but Wi-Fi takes
   about three and a half minutes to rejoin, and the clock reads 1970 until then.
   Wait before treating it as a fault.
-- Frameo stays installed until this setup is proven.
 
 ## Wanted as it is
 
@@ -28,18 +27,13 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 - Tested only against stand-ins, not Google or the frame: albums longer than one
   page, videos, and removal.
-- The web page isn't set up yet.
-- Not yet seen: a newly added photo arriving and playing by itself, and a second
-  person's name in a caption.
-- The frame has to keep its network address. Whether the router reserves it isn't
-  confirmed.
 
 ## Rejected
 
 - Google's Photos APIs: since March 2025 they show an app only what it uploaded
   itself, or what someone picks by hand each time.
 - OpenPhotoFrame: it needs Android 7.0 or newer.
-- A shared Nextcloud folder: there is no Nextcloud server.
+- A shared Nextcloud folder: it needs a Nextcloud server.
 - A private GitHub repo for the album list and the log: people without GitHub
   couldn't add albums, and its token would expire.
 - A Google Form for adding albums: it can't show what is already on the list, and
