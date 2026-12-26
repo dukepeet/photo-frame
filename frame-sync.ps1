@@ -1,7 +1,7 @@
 <#
-Copies new photos from a shared Google Photos album to a photo frame that runs
-the Slideshow app (slideshow.digital), with a caption: who added the photo, when
-it was taken, and the nearest town.
+Copies new photos and videos from shared Google Photos albums to a photo frame
+that runs the Slideshow app (slideshow.digital). Photos get a caption: who added
+the photo, when it was taken, and the nearest town.
 
 On a Windows 10 or 11 PC on the same network as the frame:
   powershell -ExecutionPolicy Bypass -File frame-sync.ps1 -Install
@@ -10,18 +10,22 @@ That asks for an administrator's OK, the album link, the frame's address and its
 Slideshow login. Then it checks for new photos every 30 minutes, whoever is
 signed in, and keeps itself up to date from GitHub. It lives in
 C:\Program Files\frame-sync, which only administrators can open.
-  -Install -Setup  changes the album, address or login
+  -Install -Setup  changes the album, address, login or web page
   -Uninstall       removes all of it
-  -Check           only reads the album
+  -Check           only reads the albums
   no option        syncs once, by hand
 
-Nothing is ever deleted, in the album or on the frame. The album is read through
-its share link, which is unofficial: if Google changes the page, this stops with
-an error and the frame keeps its photos. Town names: geonames.org, CC BY 4.0.
+With the web page in album-page.gs set up, anyone given its address can add more
+albums there, and the log is copied to the Google Sheet behind it.
+
+What leaves the albums is removed from the frame too, but only what this script
+put there. The albums themselves are never changed. They are read through
+their share links, which is unofficial: if Google changes the page, this stops
+with an error and the frame keeps its photos. Town names: geonames.org, CC BY 4.0.
 #>
 param(
   [switch]$Install, [switch]$Uninstall, [switch]$Setup, [switch]$Check,
-  [string]$Album  = '',   # share link; asked for if not given
+  [string]$Album  = '',   # share link; asked for if not given. When syncing: only this album
   [string]$Frame  = '',   # the frame's network address; asked for if not given
   [string]$Folder = 'album',
   [string]$UpdateUrl = 'https://raw.githubusercontent.com/dukepeet/photo-frame/main/frame-sync.ps1',
@@ -32,11 +36,13 @@ param(
   [switch]$Pause          # used when -Install or -Uninstall opens its own window
 )
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$MaxSize = 300MB   # for one file; a video this long would hold up the slideshow anyway
 $TaskName = 'Photo frame sync'; $InstallDir = Join-Path $env:ProgramFiles 'frame-sync'
 if ($Install) { $Data = $InstallDir } elseif (-not $Data) { $Data = Split-Path -Parent $PSCommandPath }
 $SettingsFile = Join-Path $Data 'frame-settings.bin'
 $TownFile  = Join-Path $Data 'cities1000.txt'
-$Settings = $null
+$Settings = $null; $OnlyAlbum = $Album
+$AlbumLink = 'https://photos\.(?:app\.goo\.gl|google\.com)/\S+'; $PageLink = '^https://script\.google\.com/\S+/exec$'
 # The background account can't open settings locked to a person's account, so the
 # installed ones are locked to this PC instead, and the folder keeps others out.
 $Scope = if ($Data -eq $InstallDir) { 'LocalMachine' } else { 'CurrentUser' }
@@ -127,12 +133,27 @@ public static class FrameSync {
 '@
 [FrameSync]::Start()
 
-function Get-Web([string]$Url) {
+function Get-Web([string]$Url, [string]$Form) {
   $r = [Net.HttpWebRequest]::Create($Url); $r.Timeout = 30000
   $r.UserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'; $r.AutomaticDecompression = 'GZip, Deflate'
+  if ($Form) {
+    $b = [Text.Encoding]::ASCII.GetBytes($Form); $r.Method = 'POST'; $r.ContentType = 'application/x-www-form-urlencoded;charset=UTF-8'
+    $r.ContentLength = $b.Length; $s = $r.GetRequestStream(); $s.Write($b, 0, $b.Length); $s.Close()
+  }
   $resp = $r.GetResponse()
-  try { $m = New-Object IO.MemoryStream; $resp.GetResponseStream().CopyTo($m); @{ Host = $resp.ResponseUri.Host; Bytes = $m.ToArray() } }
-  finally { $resp.Close() }
+  try {
+    if ($resp.ContentLength -gt $MaxSize) { throw "It is $([int]($resp.ContentLength / 1MB)) MB, over the limit of $($MaxSize / 1MB) MB." }
+    $m = New-Object IO.MemoryStream; $resp.GetResponseStream().CopyTo($m)
+    @{ Uri = $resp.ResponseUri; Type = "$($resp.ContentType)"; Bytes = $m.ToArray() }
+  } finally { $resp.Close() }
+}
+
+function Get-Video([string]$Url) {   # Google's MP4 copies: 720p suits the frame's screen, then 360p, then its download version
+  foreach ($size in 'm22', 'm18', 'dv') {
+    try { $v = Get-Web "$Url=$size"; if ($v.Type -like 'video/*') { return , $v.Bytes }; $why = "Google sent $($v.Type)" }
+    catch { $why = $_.Exception.GetBaseException().Message }
+  }
+  throw "Couldn't get the video; Google may still be processing it. ($why)"
 }
 
 function Find-People($Node, $People) {   # album members: id -> first name
@@ -141,31 +162,50 @@ function Find-People($Node, $People) {   # album members: id -> first name
   foreach ($n in $Node) { Find-People $n $People }
 }
 
-function Read-Album {
-  $page = Get-Web $Album
-  if ($page.Host -ne 'photos.google.com') { throw "The album link led to $($page.Host), not Google Photos." }
+function Read-Album([string]$Link) {
+  $page = Get-Web $Link
+  if ($page.Uri.Host -ne 'photos.google.com') { throw "The album link led to $($page.Uri.Host), not Google Photos." }
   $json = New-Object Web.Script.Serialization.JavaScriptSerializer; $json.MaxJsonLength = [int]::MaxValue
-  $html = [Text.Encoding]::UTF8.GetString($page.Bytes)
+  $html = [Text.Encoding]::UTF8.GetString($page.Bytes); $d = $null
   foreach ($m in [regex]::Matches($html, "(?s)AF_initDataCallback\(\{key: 'ds:\d+'.*?data:(.*?), sideChannel: \{\}\}\);</script>")) {
-    $d = $json.DeserializeObject($m.Groups[1].Value)
-    if ($d -isnot [array] -or $d.Count -lt 4 -or $d[1] -isnot [array]) { continue }
-    $items = @($d[1] | Where-Object { $_ -is [array] -and $_[0] -is [string] -and $_[0].StartsWith('AF1Qip') })
-    if (-not $items) { continue }
-    if ($d[2]) { Say 'WARNING: the album is longer than one page, so only its first photos are read.' }
-    $people = @{}; Find-People $d[3] $people
-    foreach ($i in $items) {
-      if ($i[-1] -is [Collections.IDictionary] -and $i[-1].ContainsKey('76647426')) { continue }   # video
-      $url = $i[1][0]
-      if (([uri]$url).Host -notlike '*.googleusercontent.com') { throw "Unexpected photo address in the album: $(([uri]$url).Host)" }
-      $taken = ([datetime]'1970-01-01').AddMilliseconds([double]$i[2] + [double]$i[4])   # local time where taken
-      $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($i[0]))) -replace '-'
-      [pscustomobject]@{ Url = $url; Taken = $taken; Who = $(if ($i[6]) { $people[[string]$i[6][0]] })
-        Name = $taken.ToString('yyyyMMdd-HHmmss') + '_' + $hash.Substring(0, 12).ToLower() + '.jpg' }
-    }
-    return
+    $try = $json.DeserializeObject($m.Groups[1].Value)
+    if ($try -is [array] -and $try.Count -ge 4 -and @(Select-Items $try)) { $d = $try; break }
   }
-  throw 'No photos found. The album may be empty, its link may be off, or Google may have changed the page.'
+  if (-not $d) { throw 'No photos found. The album may be empty, its link may be off, or Google may have changed the page.' }
+  $items = @(Select-Items $d); $people = @{}; Find-People $d[3] $people
+  # The page holds only the start of a long album. The rest comes in parts, each
+  # with a token for the next one, the way the page itself loads them.
+  $seen = @{}
+  try {
+    while ($d[2]) {
+      $token = [string]$d[2]
+      if ($seen[$token] -or $seen.Count -ge 500) { throw 'the parts repeat' }; $seen[$token] = $true
+      if ("$($page.Uri)" -notmatch '/share/([^/?#]+)[^#]*[?&]key=([^&#]+)') { throw 'its address has no key' }
+      $ask = ConvertTo-Json -InputObject @($Matches[1], $token, $null, [uri]::UnescapeDataString($Matches[2])) -Compress
+      $form = 'f.req=' + [uri]::EscapeDataString('[[["snAcKc",' + (ConvertTo-Json -InputObject $ask -Compress) + ']]]')
+      $text = [Text.Encoding]::UTF8.GetString((Get-Web 'https://photos.google.com/_/PhotosUi/data/batchexecute' $form).Bytes)
+      $row = $json.DeserializeObject($text.Substring($text.IndexOf('['))) | Where-Object { $_ -is [array] -and $_.Count -gt 2 -and $_[1] -eq 'snAcKc' } | Select-Object -First 1
+      if (-not $row -or -not $row[2]) { throw 'Google sent no answer' }
+      $d = $json.DeserializeObject($row[2]); $items += @(Select-Items $d)
+      if ($d.Count -gt 3) { Find-People $d[3] $people }
+    }
+  } catch { $script:Partial++; Say "WARNING: only the first $($items.Count) items of this long album could be read: $($_.Exception.GetBaseException().Message)" }
+  foreach ($i in $items) {
+    $url = $i[1][0]
+    if (([uri]$url).Host -notlike '*.googleusercontent.com') { throw "Unexpected photo address in the album: $(([uri]$url).Host)" }
+    $video = $i[-1] -is [Collections.IDictionary] -and $i[-1].ContainsKey('76647426')
+    $taken = ([datetime]'1970-01-01').AddMilliseconds([double]$i[2] + [double]$i[4])   # local time where taken
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($i[0]))) -replace '-'
+    [pscustomobject]@{ Url = $url; Taken = $taken; Video = $video; Who = $(if ($i[6]) { $people[[string]$i[6][0]] })
+      Name = $taken.ToString('yyyyMMdd-HHmmss') + '_' + $hash.Substring(0, 12).ToLower() + $(if ($video) { '.mp4' } else { '.jpg' }) }
+  }
 }
+
+function Select-Items($Data) {   # the photos and videos in one part of an album
+  if ($Data[1] -is [array]) { foreach ($i in $Data[1]) { if ($i -is [array] -and $i[0] -is [string] -and $i[0].StartsWith('AF1Qip')) { , $i } } }
+}
+
+function Get-Count($Items) { "$(@($Items | Where-Object { -not $_.Video }).Count) photos, $(@($Items | Where-Object { $_.Video }).Count) videos" }
 
 function Get-Place([byte[]]$Original) {
   if (-not (Test-Path $TownFile)) { return }
@@ -206,14 +246,22 @@ function Add-Caption([byte[]]$Jpeg, [string]$Text) {
 function Invoke-Frame([string]$Method, [string]$Path, [byte[]]$Body, [hashtable]$Headers = @{}, [int[]]$Ok = @(200, 201, 204)) {
   $r = [Net.HttpWebRequest]::Create("https://$Frame/webdav/$Path")
   $r.Method = $Method; $r.Timeout = 30000; $r.Proxy = $null
+  $big = $Path -like '*.mp4.part'
+  if ($big) {   # sent straight through, on a fresh connection because it can't be repeated on a stale one
+    $r.Timeout = 300000; $r.AllowWriteStreamBuffering = $false; $r.ConnectionGroupName = [guid]::NewGuid().ToString(); $r.KeepAlive = $false
+  }
   if ($Settings) { $r.Headers['Authorization'] = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($Settings.User):$($Settings.Password)")) }
   foreach ($k in $Headers.Keys) { $r.Headers[$k] = $Headers[$k] }
   try {
-    if ($Body) { $r.ContentType = 'image/jpeg'; $r.ContentLength = $Body.Length; $s = $r.GetRequestStream(); $s.Write($Body, 0, $Body.Length); $s.Close() }
+    if ($Body) {
+      $r.ContentType = $(if ($big) { 'video/mp4' } else { 'image/jpeg' }); $r.ContentLength = $Body.Length; $s = $r.GetRequestStream()
+      for ($at = 0; $at -lt $Body.Length; $at += 64KB) { $s.Write($Body, $at, [math]::Min(64KB, $Body.Length - $at)) }
+      $s.Close()
+    }
     $resp = $r.GetResponse()
   } catch {
     $e = $_.Exception; while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
-    if (-not $e) { throw }
+    if (-not $e) { $r.Abort(); throw }
     if ($e.Status -eq 'TrustFailure') { throw "The frame's certificate has changed, so the login wasn't sent. If you reinstalled Slideshow, run -Install -Setup again." }
     if (-not $e.Response) { throw "Can't reach the frame at $Frame. Is it on, and is Slideshow running? ($($e.Message))" }
     $resp = $e.Response
@@ -236,16 +284,79 @@ function Read-Settings {
   [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
 }
 
+function Invoke-Page([string]$Text) {   # reads the album list from the web page, or sends it the log
+  $form = 'key=' + [uri]::EscapeDataString($Settings.Key)
+  $bytes = if ($Text) { (Get-Web $Settings.Page "$form&log=$([Net.WebUtility]::UrlEncode($Text))").Bytes } else { (Get-Web "$($Settings.Page)?$form").Bytes }
+  try { $answer = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json } catch { throw "It didn't answer as expected. Is it deployed with access for Anyone?" }
+  if ($answer.error) { throw "It answered: $($answer.error)." }
+  $answer
+}
+
+function Get-Albums {   # name -> share link: the album given at setup, then those added on the web page
+  $list = [ordered]@{}
+  if ($OnlyAlbum) { $list['album'] = $OnlyAlbum; return $list }
+  $list['main album'] = $Settings.Album
+  if ($Settings.Page) {
+    try {
+      $answer = Invoke-Page; if (-not $answer.PSObject.Properties['albums']) { throw 'It sent no list.' }
+      foreach ($a in $answer.albums) {
+        if ($a.link -notmatch "^$AlbumLink$" -or $list.Values -contains $a.link) { continue }
+        $name = "$($a.name)"; while (-not $name -or $list.Contains($name)) { $name += ' +' }; $list[$name] = $a.link
+      }
+    } catch { $script:Partial++; Say "WARNING: couldn't read the album list from the web page. $($_.Exception.GetBaseException().Message)" }
+  }
+  $list
+}
+
+function Remove-Gone([string[]]$Gone) {   # what has been missing for 20 minutes or more, so one odd answer from Google removes nothing
+  $file = Join-Path $(if ($Log) { Split-Path -Parent $Log } else { $Data }) 'missing.txt'; $since = @{}; $keep = @(); $waiting = 0
+  if (Test-Path $file) { foreach ($line in [IO.File]::ReadAllLines($file)) { $at, $name = $line -split ' ', 2; if ($name) { $since[$name] = [long]$at } } }
+  $now = [long]([DateTime]::UtcNow - [datetime]'1970-01-01').TotalMinutes
+  foreach ($name in $Gone) {
+    if (-not $since.ContainsKey($name)) { $since[$name] = $now }
+    if ($now - $since[$name] -lt 20) { $waiting++; $keep += "$($since[$name]) $name"; continue }
+    try {
+      [void](Invoke-Frame DELETE "$Folder/$name" -Ok 200, 202, 204, 404); $script:Removed++
+      $when = [datetime]::ParseExact($name.Substring(0, 15), 'yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+      Say "Removed: $(if ($name -like '*.mp4*') { 'video' } else { 'photo' }) from $($when.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture))"
+    } catch { $script:Failed++; $keep += "$($since[$name]) $name"; Say "FAILED to remove ${name}: $_" }
+  }
+  [IO.File]::WriteAllLines($file, [string[]]$keep)
+  if ($waiting) { Say "No longer in an album: $waiting. They will be removed next time if they are still missing." }
+}
+
+function Send-Log {   # copies the log to the sheet when this run differs from the last one copied, and once a day as a sign of life
+  if (-not ($Worker -and $Log -and $Settings.Page)) { return }
+  try {
+    $tail = @(Get-Content $Log -Encoding UTF8 -Tail 400 | ForEach-Object { "$_" }); $run = @()
+    for ($i = $tail.Count - 1; $i -ge 0; $i--) {   # back to the end of the run before, so what the updater wrote counts too
+      $line = $tail[$i] -replace '^\S+ \S+  '
+      if ($run.Count -and $line -match '^(Done|ERROR): ') { break }; $run = @($line) + $run
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes($run -join "`n")
+    $now = (Get-Date -Format 'yyyy-MM-dd') + ' ' + [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))
+    $mark = Join-Path (Split-Path -Parent $Log) 'sent.txt'
+    if ((Test-Path $mark) -and [IO.File]::ReadAllText($mark) -eq $now) { return }
+    [void](Invoke-Page ($tail -join "`n"))
+    [IO.File]::WriteAllText($mark, $now)
+  } catch { Say "Couldn't send the log to the web page: $($_.Exception.GetBaseException().Message)" }
+}
+
 function Ask([string]$Question, [string]$Current) {
   $answer = "$(Read-Host $(if ($Current) { "$Question (Enter = $Current)" } else { $Question }))".Trim()
   if ($answer) { $answer } else { $Current }
 }
 
+function Ask-Secret([string]$Question, [string]$Current) {
+  $s = Read-Host "$Question (hidden$(if ($Current) { ', Enter = keep' }))" -AsSecureString
+  if ($s.Length) { (New-Object Management.Automation.PSCredential 'x', $s).GetNetworkCredential().Password } else { $Current }
+}
+
 function Start-Setup {
   $saved = Read-Settings
   if (-not $Album) { $script:Album = Ask 'Share link of the Google Photos album' $saved.Album }
-  if ($Album -notmatch '^https://photos\.(app\.goo\.gl|google\.com)/') { throw "That isn't a Google Photos share link." }
-  Say "Album: $(@(Read-Album).Count) photos"
+  if ($Album -notmatch "^$AlbumLink$") { throw "That isn't a Google Photos share link." }
+  Say "Album: $(Get-Count @(Read-Album $Album))"
   if (-not $Frame) { $script:Frame = Ask 'Network address of the frame, for example 192.168.1.50' $saved.Frame }
   if ($Frame -notmatch '^(?:https?://)?([^/:\s]+)(?::(\d+))?') { throw "That isn't a network address." }
   $script:Frame = $Matches[1] + ':' + $(if ($Matches[2] -and $Matches[2] -notin '80', '8080') { $Matches[2] } else { '8443' })
@@ -253,9 +364,14 @@ function Start-Setup {
   try { [void](Invoke-Frame OPTIONS '' -Ok 200, 204, 401, 404) } catch { if ("$_" -notlike '*rejected*') { throw } } finally { [FrameSync]::Learn = $false }
   [FrameSync]::Pin = [FrameSync]::Seen
   $user = Ask 'Slideshow user name' $(if ($saved.User) { $saved.User } else { 'admin' })
-  $secret = New-Object Management.Automation.PSCredential $user, (Read-Host 'Slideshow password (hidden)' -AsSecureString)
-  $script:Settings = [pscustomobject]@{ Album = $Album; Frame = $Frame; User = $user; Password = $secret.GetNetworkCredential().Password; Pin = [FrameSync]::Pin }
+  $script:Settings = [pscustomobject]@{ Album = $Album; Frame = $Frame; User = $user; Password = (Ask-Secret 'Slideshow password' $saved.Password); Pin = [FrameSync]::Pin; Page = ''; Key = '' }
   [void](Get-FrameFiles)   # stops here if the login is wrong
+  $page = Ask 'Address of the web page for adding albums, ending in /exec (- = none)' $saved.Page
+  if ($page -and $page -ne '-') {
+    if ($page -notmatch $PageLink) { throw "That isn't the web page's address." }
+    $Settings.Page = $page; $Settings.Key = Ask 'Key from the Laptop tab of its sheet' $saved.Key
+    Say "Albums added on the web page: $(@((Invoke-Page).albums).Count)"
+  }
   $bytes = [Text.Encoding]::UTF8.GetBytes(($Settings | ConvertTo-Json))
   [IO.File]::WriteAllBytes($SettingsFile, [Security.Cryptography.ProtectedData]::Protect($bytes, $null, $Scope))
   Say 'Login works. Settings saved, encrypted.'
@@ -292,17 +408,17 @@ function Install-Task {
     Principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount
     Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
   }
-  [void](Register-ScheduledTask $TaskName @task -Description 'Copies new album photos to the photo frame.' -Force)
+  [void](Register-ScheduledTask $TaskName @task -Description 'Copies new album photos and videos to the photo frame.' -Force)
   Say 'Installed. First background run:'
   Start-ScheduledTask $TaskName; $until = (Get-Date).AddMinutes(3)
-  do { Start-Sleep 2; $text = @(Get-Content $logFile -Encoding UTF8 -ErrorAction SilentlyContinue) } until ("$($text[-1])" -match '  (Done|ERROR): ' -or (Get-Date) -gt $until)
+  do { Start-Sleep 2; $text = @(Get-Content $logFile -Encoding UTF8 -ErrorAction SilentlyContinue) } until (@($text -match '  (Done|ERROR): ').Count -or (Get-Date) -gt $until)
   if ($text) { $text | ForEach-Object { Say "  $_" } } else { throw 'The background run left no log, so it may not have started.' }
 }
 
 function Uninstall-Task {
   if (Get-ScheduledTask $TaskName -ErrorAction SilentlyContinue) { Stop-ScheduledTask $TaskName; Unregister-ScheduledTask $TaskName -Confirm:$false }
   if (Test-Path $InstallDir) { Remove-Item $InstallDir -Recurse -Force }
-  Say 'Uninstalled. Photos already on the frame stay there.'
+  Say 'Uninstalled. What is already on the frame stays there.'
 }
 
 try {
@@ -323,22 +439,41 @@ try {
     Start-Setup
   } elseif ($Settings = Read-Settings) {
     [FrameSync]::Pin = $Settings.Pin
-    if (-not $Album) { $Album = $Settings.Album }; if (-not $Frame) { $Frame = $Settings.Frame }
+    if (-not $Frame) { $Frame = $Settings.Frame }
   }
-  if ($Check) { if (-not $Album) { throw 'Give the album link with -Album.' }; Say "Album: $(@(Read-Album).Count) photos"; exit 0 }
-  $photos = @(Read-Album); $have = @(Get-FrameFiles); $new = @($photos | Where-Object { $_.Name -notin $have }); $failed = 0
+  if ($Check -and -not $OnlyAlbum -and -not $Settings) { throw 'Give the album link with -Album.' }
+  $Partial = 0; $albums = Get-Albums; $items = @(); $broken = 0
+  foreach ($name in @($albums.Keys)) {
+    try { $found = @(Read-Album $albums[$name]); $items += $found; if ($Check -or $albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" } }
+    catch { $broken++; Say "FAILED ${name}: $_" }
+  }
+  if ($broken -eq $albums.Count) { throw 'No album could be read.' }
+  if ($Check) { exit 0 }
+  $have = @(Get-FrameFiles); $names = @{}; $Failed = 0; $Removed = 0
+  $all = @($items | Where-Object { -not $names[$_.Name] -and ($names[$_.Name] = $true) })   # an item can be in two albums
+  $new = @($all | Where-Object { $_.Name -notin $have } | Sort-Object Video, Taken)         # photos first, as videos take longer
+  $sent = 0
   foreach ($p in $new) {
     try {
       $when = $p.Taken.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture)
-      $text = @($p.Who, $when, (Get-Place (Get-Web "$($p.Url)=d").Bytes) | Where-Object { $_ }) -join "  $([char]0xB7)  "
-      $jpeg = Add-Caption (Get-Web "$($p.Url)=w1920-h1920").Bytes $text
+      $place = if (-not $p.Video) { Get-Place (Get-Web "$($p.Url)=d").Bytes }
+      $text = @($p.Who, $when, $place | Where-Object { $_ }) -join "  $([char]0xB7)  "
+      if ($p.Video) { $bytes = Get-Video $p.Url; $text = "video  $([char]0xB7)  $text" } else { $bytes = Add-Caption (Get-Web "$($p.Url)=w1920-h1920").Bytes $text }
       # A temporary name first, so an interrupted transfer never looks finished.
-      [void](Invoke-Frame PUT "$Folder/$($p.Name).part" $jpeg)
+      [void](Invoke-Frame PUT "$Folder/$($p.Name).part" $bytes)
       [void](Invoke-Frame MOVE "$Folder/$($p.Name).part" -Headers @{ Destination = "https://$Frame/webdav/$Folder/$($p.Name)"; Overwrite = 'T' })
       Say "Sent: $text"
-    } catch { $failed++; Say "FAILED $($p.Name): $_" }
+      $sent++
+    } catch { $Failed++; Say "FAILED $($p.Name): $_" }
   }
-  Say "Done: $($new.Count - $failed) new, $($photos.Count - $new.Count) already there, $failed failed"
-  exit $(if ($failed) { 3 } else { 0 })
-} catch { Say "ERROR: $_"; if ($Pause) { [void](Read-Host 'Press Enter to close') }; exit 2 }
+  if (-not $OnlyAlbum) {
+    $gone = @($have | Where-Object { $_ -match '^\d{8}-\d{6}_[0-9a-f]{12}\.(jpg|mp4)(\.part)?$' -and -not $names[$_] })   # only names this script gives
+    if (-not ($broken + $Partial)) { Remove-Gone $gone }
+    elseif ($gone) { Say 'Nothing removed this time, because not every album could be read in full.' }
+  }
+  Say "Done: $sent new, $($all.Count - $new.Count) already there, $Removed removed, $Failed failed"
+  $code = if ($Failed + $broken + $Partial) { 3 } else { 0 }
+} catch { Say "ERROR: $_"; if ($Pause) { [void](Read-Host 'Press Enter to close') }; $code = 2 }
+Send-Log
+exit $code
 # end of frame-sync

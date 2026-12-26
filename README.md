@@ -1,8 +1,9 @@
 # photo-frame
 
-Copies new photos from a shared Google Photos album to a photo frame, with a
-caption on each one: who added it, when it was taken, and the nearest town.
-People add photos to the album; the frame shows them.
+Copies new photos and videos from shared Google Photos albums to a photo frame.
+Photos get a caption: who added it, when it was taken, and the nearest town.
+People add to the albums; the frame shows them. What is taken out of an album
+goes from the frame too.
 
 ## What you need
 
@@ -11,6 +12,7 @@ People add photos to the album; the frame shows them.
 - A Windows 10 or 11 PC on the same network as the frame. Photos arrive while
   it is on and awake.
 - A Google Photos album with link sharing turned on.
+- Optional: a web page where anyone can add an album (below).
 
 ## Install
 
@@ -27,8 +29,28 @@ delete the downloaded file afterwards.
 
 | To | Run the same command with |
 |---|---|
-| change the album, address or login | `-Install -Setup` |
+| change the album, address, login or web page | `-Install -Setup` |
 | remove everything from the PC | `-Uninstall` |
+
+## A page for adding albums
+
+People open a link, paste an album's share link and press a button. They need no
+account and nothing installed. The page is in Hungarian, runs free on Google Apps
+Script, and keeps its list in a Google Sheet of yours.
+
+1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
+   Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
+2. **Deploy > New deployment**, type **Web app**, execute as yourself, access for
+   **Anyone** (not "Anyone with Google account"). Allow the access it asks for.
+3. Open the address you get, ending in `/exec`, once. The sheet now has three tabs.
+4. On the PC, run `-Install -Setup` and give it the address and the key from the
+   **Laptop** tab.
+5. Send the address, without the key, to whoever may add albums.
+
+The PC reads the list before each run, on top of the album given at setup. In the
+sheet, **Albumok** is the list: delete a row to take that album off the frame.
+**Napló** is the PC's log, updated when something
+changes and at least once a day while the PC is on.
 
 ## Updates
 
@@ -42,15 +64,23 @@ The installed copy itself only fetches and starts updates. Changes to
 
 ## Good to know
 
-- Nothing is ever deleted, in the album or on the frame.
-- The album link, address and login are stored encrypted on the PC, in a folder
-  only administrators can open. They are never sent here.
+- The albums are never changed. On the frame, only files this script put there are
+  removed, 20 minutes or more after they went missing from the albums, and only
+  when every album could be read in full. So an album that is emptied, or whose
+  link is turned off, stays on the frame until it is taken off the list.
+- Videos are fetched as 720p MP4, or 360p if there is no 720p, up to 300 MB
+  each. They have no caption, and Slideshow plays them in full.
+- The settings, with the login and the page's key, are stored encrypted on the PC,
+  in a folder only administrators can open. They are never sent to this repo.
 - The task runs under Windows' restricted Local Service account.
+- Anyone with the page's address can put photos on the frame, and sees the names of
+  the albums there, but not their links.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
-- Reading the album through its share link is unofficial. If Google changes the
-  page, new photos stop arriving until the script is updated.
-- Only the first page of a very long album is read. The log says so when that
-  happens. The log is `C:\Program Files\frame-sync\log\frame-sync.log`.
+- Reading albums through their share links is unofficial. If Google changes the
+  page, new items stop arriving until the script is updated.
+- The log on the PC is `C:\Program Files\frame-sync\log\frame-sync.log`.
 
 Town names come from [GeoNames](https://www.geonames.org/), CC BY 4.0.
+
+Notes for working on it are in [NOTES.md](NOTES.md).
