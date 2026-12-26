@@ -49,10 +49,14 @@ of yours.
    **Laptop** tab.
 5. Send the address, without the key, to whoever may add albums.
 
-The PC reads the list before each run, on top of the album given at setup, which
-has no switch. In the sheet, **Albumok** is the list: `ki` in the last column means
-off, and deleting a row takes the album off the page as well. **Napló** is the PC's
-log, updated when something changes and at least once a day while the PC is on.
+The PC reads the list before each run. It puts the album given at setup on it once,
+as **Fő album**, with a switch like the rest; a different one given with `-Setup`
+joins it. While the page can't be reached, nothing is added to the frame or removed
+from it.
+
+In the sheet, **Albumok** is the list: `ki` in the last column means off, and
+deleting a row takes the album off the page as well. **Napló** is the PC's log,
+updated when something changes and at least once a day while the PC is on.
 
 When `album-page.gs` changes here, the page doesn't follow by itself: paste the new
 one over the old, save, then **Deploy > Manage deployments > Edit > New version**.

@@ -7,29 +7,48 @@
  *
  * The sheet gets three tabs: Albumok (the list; "ki" in the last column keeps an
  * album off the frame, a deleted row takes it off the page too), Napló (the PC's
- * log, newest first) and Laptop (the key frame-sync.ps1 asks for). Functions
- * ending in _ can't be called from the page. A ' in front keeps the sheet from
- * reading text as a formula or a date.
+ * log, newest first) and Laptop (the key frame-sync.ps1 asks for, and the album
+ * given at its setup, which is put on the list once). Functions ending in _ can't
+ * be called from the page. A ' in front keeps the sheet from reading text as a
+ * formula or a date.
  *
  * @OnlyCurrentDoc
  */
 const LINK = /https:\/\/photos\.(?:app\.goo\.gl\/[\w-]+|google\.com\/share\/[^\s"'<>]+)/;
-const TABS = { Albumok: ['Mikor', 'Név', 'Link', 'Be/ki'], 'Napló': ['A laptop naplója, a legújabb felül'], Laptop: ['Kulcs'] };
+const TABS = { Albumok: ['Mikor', 'Név', 'Link', 'Be/ki'], 'Napló': ['A laptop naplója, a legújabb felül'], Laptop: ['Kulcs', 'Átvett album'] };
 
 function doGet(e) {
   const key = e && e.parameter && e.parameter.key;
-  if (key) return json_(key === key_() ? { albums: albums_().filter(a => a.on).map(a => ({ name: a.name, link: a.link })) } : { error: 'wrong key' });
+  if (key) return json_(key === key_() ? forPc_() : { error: 'wrong key' });
   key_();   // the first visit makes the tabs and the key
   return HtmlService.createHtmlOutput(PAGE).setTitle('Képkeret').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-function doPost(e) {   // the PC sends its log
+function doPost(e) {   // the PC sends its log, or the album given at its setup
   if (e.parameter.key !== key_()) return json_({ error: 'wrong key' });
+  if (e.parameter.main) { take_(String(e.parameter.main)); return json_(forPc_()); }
   const lines = String(e.parameter.log || '').split('\n').filter(String).reverse().map(line => ["'" + line]);
   const tab = tab_('Napló');
   if (tab.getLastRow() > 1) tab.getRange(2, 1, tab.getLastRow() - 1, 1).clearContent();
   if (lines.length) tab.getRange(2, 1, lines.length, 1).setValues(lines);
   return json_({ ok: true });
+}
+
+function forPc_() {   // the albums that are on, and which setup album is already on the list
+  return { main: String(tab_('Laptop').getRange(2, 2).getValue()), albums: albums_().filter(a => a.on).map(a => ({ name: a.name, link: a.link })) };
+}
+
+function take_(main) {   // puts the PC's setup album on the list. Only once, so it can be switched off or deleted like the rest
+  const link = (main.match(LINK) || [])[0];
+  if (!link) return;
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const taken = tab_('Laptop').getRange(2, 2);
+    if (String(taken.getValue()) === main) return;
+    if (!albums_().some(a => a.link === link)) tab_('Albumok').appendRow([new Date(), 'Fő album', link, 'be']);
+    taken.setValue(main);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
 }
 
 function add(pasted, name) {   // called from the page

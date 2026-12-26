@@ -15,8 +15,9 @@ C:\Program Files\frame-sync, which only administrators can open.
   -Check           only reads the albums
   no option        syncs once, by hand
 
-With the web page in album-page.gs set up, anyone given its address can add more
-albums there, and the log is copied to the Google Sheet behind it.
+With the web page in album-page.gs set up, the album given here goes on its list,
+anyone given its address can add more or switch any of them off, and the log is
+copied to the Google Sheet behind it.
 
 What leaves the albums is removed from the frame too, but only what this script
 put there. The albums themselves are never changed. They are read through
@@ -284,21 +285,26 @@ function Read-Settings {
   [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
 }
 
-function Invoke-Page([string]$Text) {   # reads the album list from the web page, or sends it the log
+function Invoke-Page([string]$Text, [string]$Main) {   # reads the album list from the web page, or sends it the log or the album given at setup
   $form = 'key=' + [uri]::EscapeDataString($Settings.Key)
-  $bytes = if ($Text) { (Get-Web $Settings.Page "$form&log=$([Net.WebUtility]::UrlEncode($Text))").Bytes } else { (Get-Web "$($Settings.Page)?$form").Bytes }
+  $send = if ($Text) { '&log=' + [Net.WebUtility]::UrlEncode($Text) } elseif ($Main) { '&main=' + [Net.WebUtility]::UrlEncode($Main) }
+  $bytes = if ($send) { (Get-Web $Settings.Page "$form$send").Bytes } else { (Get-Web "$($Settings.Page)?$form").Bytes }
   try { $answer = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json } catch { throw "It didn't answer as expected. Is it deployed with access for Anyone?" }
   if ($answer.error) { throw "It answered: $($answer.error)." }
   $answer
 }
 
-function Get-Albums {   # name -> share link: the album given at setup, then those added on the web page
+function Get-Albums {   # name -> share link: the albums switched on on the web page or, without a page, the one given at setup
   $list = [ordered]@{}
   if ($OnlyAlbum) { $list['album'] = $OnlyAlbum; return $list }
-  $list['main album'] = $Settings.Album
-  if ($Settings.Page) {
+  if (-not $Settings.Page) { $list['main album'] = $Settings.Album }
+  else {
     try {
-      $answer = Invoke-Page; if (-not $answer.PSObject.Properties['albums']) { throw 'It sent no list.' }
+      $answer = Invoke-Page
+      # The page puts the album given at setup on its list, once. From then on the list decides. An older page can't, so then it stays on here.
+      if ($answer.PSObject.Properties['main'] -and $answer.main -cne $Settings.Album) { $answer = Invoke-Page -Main $Settings.Album }
+      if (-not $answer.PSObject.Properties['albums']) { throw 'It sent no list.' }
+      if ($answer.main -cne $Settings.Album) { $list['main album'] = $Settings.Album }
       foreach ($a in $answer.albums) {
         if ($a.link -notmatch "^$AlbumLink$" -or $list.Values -contains $a.link) { continue }
         $name = "$($a.name)"; while (-not $name -or $list.Contains($name)) { $name += ' +' }; $list[$name] = $a.link
@@ -447,7 +453,7 @@ try {
     try { $found = @(Read-Album $albums[$name]); $items += $found; if ($Check -or $albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" } }
     catch { $broken++; Say "FAILED ${name}: $_" }
   }
-  if ($broken -eq $albums.Count) { throw 'No album could be read.' }
+  if ($broken -and $broken -eq $albums.Count) { throw 'No album could be read.' }   # no albums at all is fine: they can all be off
   if ($Check) { exit 0 }
   $have = @(Get-FrameFiles); $names = @{}; $Failed = 0; $Removed = 0
   $all = @($items | Where-Object { -not $names[$_.Name] -and ($names[$_.Name] = $true) })   # an item can be in two albums

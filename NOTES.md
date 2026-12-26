@@ -26,9 +26,10 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 ## Open
 
 - Tested only against stand-ins, not Google or the frame: albums longer than one
-  page, videos, removal, and the switches on the album page.
-- The album page itself has only run behind a stand-in for Google Sheets: adding
-  an album, the key check and the log upload have no result from Google on record.
+  page, videos, removal, the switches on the album page, and the PC putting its
+  setup album on the page's list.
+- On Google, the album page opens and takes the PC's log, so the key works. Adding
+  an album there hasn't been tried.
 - An older installed copy updating itself, and the fallback from a version that
   crashes, last passed on a draft from before the web page and removal were
   added. They weren't re-run on what was pushed.
