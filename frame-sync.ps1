@@ -20,6 +20,11 @@ anyone given its address can add more or switch any of them off, and the log is
 copied to the Google Sheet behind it. The PC then asks the page every minute and
 syncs when its answer is new; the page watches the albums for new photos.
 
+It also puts a small page on the frame, album-player.html. Shown in a zone of its
+own, it has Slideshow play one album after another, each in full, the newer ones
+more often, with short highlights of the last three months in between (see the
+README).
+
 What leaves the albums is removed from the frame too, but only what this script
 put there. The albums themselves are never changed. They are read through
 their share links, which is unofficial: if Google changes the page, this stops
@@ -45,6 +50,90 @@ $SettingsFile = Join-Path $Data 'frame-settings.bin'
 $TownFile  = Join-Path $Data 'cities1000.txt'
 $Settings = $null; $OnlyAlbum = $Album
 $AlbumLink = 'https://photos\.(?:app\.goo\.gl|google\.com)/\S+'; $PageLink = '^https://script\.google\.com/\S+/exec$'
+# The page that picks what plays. It runs on the frame, whose browser can be from 2015, so only old JavaScript.
+# $Player is filled in with the albums, newest first: [name, [photo, [video, seconds], ...]], files in the order taken.
+$PlayerFile = "$Folder-player.html"
+$Player = @'
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { margin: 0; overflow: hidden }
+  span { display: inline-block; box-sizing: border-box; max-width: 100%; padding: 0 .5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font: 70vh/100vh sans-serif; color: #fff; background: rgba(0, 0, 0, .55) }
+  span:empty { display: none }
+</style></head><body><span id="name"></span><script>
+var folder = '{folder}/', photo = 10, since = '{since}', albums = {albums};
+var label = document.getElementById('name'), recent = {}, moments = split();
+// Kept over a reload, and gone after a restart unless Slideshow is told to keep it. drawn = the highlights, while they play
+var state = { album: '', file: '', at: 0, seconds: 0, text: '', seen: [], drawn: null };
+
+function save() { try { localStorage.setItem('state', JSON.stringify(state)); return true } catch (e) { return false } }
+function load() { try { return JSON.parse(localStorage.getItem('state')) } catch (e) { return null } }
+function find(name) { for (var i = 0; i < albums.length; i++) if (albums[i][0] === name) return albums[i]; return null }
+
+function one(f, name) { return typeof f === 'string' ? [f, photo, name] : [f[0], f[1] || 30, name] }   // [file, seconds, what to call it]
+
+function split() {   // what was taken since then, cut wherever nobody took a picture for half an hour
+  var all = [], i, k, f, t, last;
+  for (i = 0; i < albums.length; i++) for (k = 0, last = 0; k < albums[i][1].length; k++) {
+    f = one(albums[i][1][k], albums[i][0]);
+    if (f[0] < since || recent[f[0]] || f[1] > 30) continue;   // no long videos, and once if it is in two albums
+    recent[f[0]] = true; t = Date.UTC(f[0].substr(0, 4), f[0].substr(4, 2) - 1, f[0].substr(6, 2), f[0].substr(9, 2), f[0].substr(11, 2), f[0].substr(13, 2));
+    if (!last || t - last > 1800000) all.push([]);
+    all[all.length - 1].push(f); last = t;
+  }
+  return all;
+}
+
+function draw() {   // twenty of those moments, likelier the more pictures were taken, and by chance one picture of each
+  var left = moments.slice(), drawn = [], total, at, i, m;
+  while (left.length && drawn.length < 20) {
+    for (i = 0, total = 0; i < left.length; i++) total += left[i].length;
+    for (i = 0, at = Math.random() * total; i < left.length - 1 && at >= left[i].length; i++) at -= left[i].length;
+    m = left.splice(i, 1)[0]; drawn.push(m[Math.floor(Math.random() * m.length)]);
+  }
+  return drawn.sort(function (a, b) { return a[0] < b[0] ? -1 : 1 });
+}
+
+function pick() {   // by chance, the newer the likelier, but none that was among the last half played
+  var again = state.drawn;
+  state.file = ''; state.drawn = null;
+  if (!again && moments.length >= 8 && Math.random() < 0.25) { state.drawn = draw(); return }   // highlights, never twice running
+  var half = Math.floor(albums.length / 2), last = state.seen.slice(Math.max(0, state.seen.length - half)), free = [], total = 0, i;
+  for (i = 0; i < albums.length; i++) if (last.indexOf(albums[i][0]) < 0) { free.push([albums[i], 1 / (i + 3)]); total += 1 / (i + 3) }
+  var at = Math.random() * total;
+  for (i = 0; i < free.length - 1 && at >= free[i][1]; i++) at -= free[i][1];
+  state.seen = last.concat(free[i][0][0]); state.album = free[i][0][0];
+}
+
+function after() {   // the names begin with the time taken, so this holds even if the list has changed meanwhile
+  var album = find(state.album), list = state.drawn || (album ? album[1] : []), i, f;
+  for (i = 0; i < list.length; i++) {
+    f = state.drawn ? list[i] : one(list[i], state.album);
+    if (f[0] > state.file && (!state.drawn || recent[f[0]])) return f;
+  }
+  return null;
+}
+
+function next() {
+  if (!albums.length) { setTimeout(function () { location.reload() }, 60000); return }
+  if (typeof SlideshowAPI === 'undefined') { label.textContent = 'Slideshow: "Allow local API for web pages" is off'; setTimeout(next, 10000); return }
+  var f = after();
+  if (!f) { pick(); f = after() }
+  state.file = f[0]; state.seconds = f[1]; state.at = Date.now();
+  label.textContent = state.text = (state.drawn ? 'Friss v\u00e1logat\u00e1s: ' : '') + f[2];
+  try { SlideshowAPI.showFile(null, folder + state.file, Math.ceil(state.seconds) + 5) } catch (e) { label.textContent = String(e) }   // 5 more, so nothing else shows in between
+  setTimeout(next, state.seconds * 1000);
+  if (save() && Date.now() - now > 300000 && !/mp4$/.test(f[0])) setTimeout(function () { location.reload() }, 3000);   // every five minutes, for a new list
+}
+
+var old = load(), wait = 0, now = Date.now();
+if (old && old.seen) {
+  if (now >= old.at && now < old.at + old.seconds * 1000 + 120000 && (old.drawn || find(old.album))) { state = old; label.textContent = old.text; wait = Math.max(0, old.at + old.seconds * 1000 - now) }
+  else state.seen = old.seen;   // a new start, so another album
+}
+setTimeout(next, wait);
+</script></body></html>
+'@
 # The background account can't open settings locked to a person's account, so the
 # installed ones are locked to this PC instead, and the folder keeps others out.
 $Scope = if ($Data -eq $InstallDir) { 'LocalMachine' } else { 'CurrentUser' }
@@ -199,7 +288,8 @@ function Read-Album([string]$Link) {
     $video = $i[-1] -is [Collections.IDictionary] -and $i[-1].ContainsKey('76647426')
     $taken = ([datetime]'1970-01-01').AddMilliseconds([double]$i[2] + [double]$i[4])   # local time where taken
     $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($i[0]))) -replace '-'
-    [pscustomobject]@{ Url = $url; Taken = $taken; Video = $video; Who = $(if ($i[6]) { $people[[string]$i[6][0]] })
+    $seconds = if ($video) { [math]::Round((@($i[-1]['76647426'])[0] -as [double]) / 1000, 1) } else { 0 }
+    [pscustomobject]@{ Url = $url; Taken = $taken; Video = $video; Seconds = $seconds; Who = $(if ($i[6]) { $people[[string]$i[6][0]] })
       Name = $taken.ToString('yyyyMMdd-HHmmss') + '_' + $hash.Substring(0, 12).ToLower() + $(if ($video) { '.mp4' } else { '.jpg' }) }
   }
 }
@@ -257,7 +347,7 @@ function Invoke-Frame([string]$Method, [string]$Path, [byte[]]$Body, [hashtable]
   foreach ($k in $Headers.Keys) { $r.Headers[$k] = $Headers[$k] }
   try {
     if ($Body) {
-      $r.ContentType = $(if ($big) { 'video/mp4' } else { 'image/jpeg' }); $r.ContentLength = $Body.Length; $s = $r.GetRequestStream()
+      $r.ContentType = $(if ($big) { 'video/mp4' } elseif ($Path -like '*.html.part') { 'text/html' } else { 'image/jpeg' }); $r.ContentLength = $Body.Length; $s = $r.GetRequestStream()
       for ($at = 0; $at -lt $Body.Length; $at += 64KB) { $s.Write($Body, $at, [math]::Min(64KB, $Body.Length - $at)) }
       $s.Close()
     }
@@ -279,6 +369,11 @@ function Get-FrameFiles {   # creates the folder if it isn't there yet
   $r = Invoke-Frame PROPFIND "$Folder/" -Headers @{ Depth = '1' } -Ok 207, 404
   if ($r.Status -eq 404) { [void](Invoke-Frame MKCOL $Folder); return }
   ([xml]$r.Text).SelectNodes("//*[local-name()='href']") | ForEach-Object { [uri]::UnescapeDataString($_.InnerText.TrimEnd('/').Split('/')[-1]) }
+}
+
+function Send-File([string]$Path, [byte[]]$Bytes) {   # under a temporary name first, so an interrupted transfer never looks finished
+  [void](Invoke-Frame PUT "$Path.part" $Bytes)
+  [void](Invoke-Frame MOVE "$Path.part" -Headers @{ Destination = "https://$Frame/webdav/$Path"; Overwrite = 'T' })
 }
 
 function Read-Settings {
@@ -316,10 +411,59 @@ function Get-Albums($Answer) {   # name -> share link: the albums switched on on
   $list
 }
 
-function Read-Albums($Albums) {   # everything in the albums. $Partial counts what couldn't be read in full
-  $script:Partial = 0; $broken = 0
+function Get-StateFile([string]$Name) { Join-Path $(if ($Log) { Split-Path -Parent $Log } else { $Data }) $Name }
+
+function Get-Minutes { [long]([DateTime]::UtcNow - [datetime]'1970-01-01').TotalMinutes }
+
+function Read-Times([string]$File) {   # file name -> minutes since 1970
+  $times = @{}
+  if (Test-Path $File) { foreach ($line in [IO.File]::ReadAllLines($File)) { $at, $name = $line -split ' ', 2; if ($name) { $times[$name] = [long]$at } } }
+  $times
+}
+
+function Get-Arrivals([string[]]$Listed, [string[]]$Have) {   # when each one first turned up in an album. 0 = it was on the frame before this was kept
+  $file = Get-StateFile 'arrived.txt'; $old = Read-Times $file; $now = Get-Minutes; $times = @{}
+  foreach ($name in $Listed) { if ($name) { $times[$name] = $now } }
+  foreach ($name in $Have) { if ($name) { $times[$name] = 0 } }
+  foreach ($name in @($times.Keys)) { if ($old.ContainsKey($name)) { $times[$name] = $old[$name] } }
+  [IO.File]::WriteAllLines($file, [string[]]@($times.Keys | Sort-Object | ForEach-Object { "$($times[$_]) $_" }))
+  $times
+}
+
+function Read-Lists {   # album name -> what was in it when it was last read in full, as "file<tab>seconds"
+  $file = Get-StateFile 'albums.txt'; $lists = @{}
+  if (Test-Path $file) { foreach ($line in [IO.File]::ReadAllLines($file)) { $name, $entry = $line -split "`t", 2; if ($entry) { if (-not $lists[$name]) { $lists[$name] = New-Object Collections.ArrayList }; [void]$lists[$name].Add($entry) } } }
+  $lists
+}
+
+function Update-Player($Lists, $There, $Arrived, [string]$Main) {   # tells the frame's page what there is to play. The main album is played month by month, like so many albums
+  [IO.File]::WriteAllLines((Get-StateFile 'albums.txt'), [string[]]@($Lists.Keys | Sort-Object | ForEach-Object { $name = $_; $Lists[$name] | ForEach-Object { "$name`t$_" } }))
+  $months = [Globalization.CultureInfo]'hu-HU'; $any = [Globalization.CultureInfo]::InvariantCulture
+  $plays = foreach ($name in $Lists.Keys) {
+    $files = [string[]]@($Lists[$name] | Where-Object { $There[($_ -split "`t")[0]] } | Select-Object -Unique)
+    [Array]::Sort($files, [StringComparer]::Ordinal)
+    foreach ($part in @($files | Group-Object { if ($name -ceq $Main) { $_.Substring(0, 6) } else { '' } })) {
+      $label = if ($part.Name) { "$name, " + [datetime]::ParseExact($part.Name, 'yyyyMM', $any).ToString('yyyy. MMMM', $months) } else { $name }
+      [pscustomobject]@{ Label = $label; Files = @($part.Group); Last = $part.Group[-1]; Arrived = ($part.Group | ForEach-Object { $Arrived[($_ -split "`t")[0]] } | Measure-Object -Maximum).Maximum }
+    }
+  }
+  $text = @($plays | Where-Object { $_ } | Sort-Object Arrived, Last -Descending | ForEach-Object {
+    $files = $_.Files | ForEach-Object { $file, $seconds = $_ -split "`t"; if ($file -like '*.mp4') { "[`"$file`",$seconds]" } else { "`"$file`"" } }
+    "[$(ConvertTo-Json -InputObject ([string]$_.Label) -Compress),[$($files -join ',')]]"
+  }) -join ",`n"
+  # Album names can come from anyone, so nothing in them may end the script. This also keeps the page free of accents.
+  $text = [regex]::Replace("[$text]", '[^\n\x20-\x7e]|[<>&]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+  $page = $Player.Replace("`r", '').Replace('{folder}', $Folder).Replace('{since}', (Get-Date).AddDays(-90).ToString('yyyyMMdd', $any)).Replace('{albums}', $text)
+  $old = Invoke-Frame GET $PlayerFile -Ok 200, 404
+  if ($old.Status -eq 200 -and $old.Text -ceq $page) { return }
+  Send-File $PlayerFile ([Text.Encoding]::ASCII.GetBytes($page)); Say "Told the frame what to play: $(@($plays | Where-Object { $_ }).Count) albums, the main one counted by months"
+}
+
+function Read-Albums($Albums) {   # everything in the albums. $Partial counts what couldn't be read in full, $Lists has what is in each
+  $script:Partial = 0; $broken = 0; $before = Read-Lists; $script:Lists = @{}
   foreach ($name in @($Albums.Keys)) {
-    try { $found = @(Read-Album $Albums[$name]); if ($Check -or $Albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" }; $found }
+    $key = $name -replace '\s', ' '; if ($before[$key]) { $Lists[$key] = $before[$key] }; $cut = $Partial   # one that can't be read in full plays as it last was
+    try { $found = @(Read-Album $Albums[$name]); if ($cut -eq $Partial -or -not $Lists[$key]) { $Lists[$key] = @($found | ForEach-Object { "$($_.Name)`t$($_.Seconds)" }) }; if ($Check -or $Albums.Count -gt 1) { Say "${name}: $(Get-Count $found)" }; $found }
     catch { $broken++; Say "FAILED ${name}: $_" }
   }
   if ($broken -and $broken -eq $Albums.Count) { throw 'No album could be read.' }   # no albums at all is fine: they can all be off
@@ -330,23 +474,25 @@ function Sync-Frame($Albums, [string[]]$Have) {   # makes the frame match the al
   $items = @(Read-Albums $Albums); $names = @{}; $sent = 0; $skipped = 0; $removed = 0; $failed = 0
   $all = @($items | Where-Object { -not $names[$_.Name] -and ($names[$_.Name] = $true) })   # an item can be in two albums
   $new = @($all | Where-Object { $_.Name -notin $Have } | Sort-Object Video, Taken)         # photos first, as videos take longer
+  $arrived = Get-Arrivals @($all | ForEach-Object { $_.Name }) $Have
   foreach ($p in $new) {
     try {
       $when = $p.Taken.ToString('d MMM yyyy, HH:mm', [Globalization.CultureInfo]::InvariantCulture)
       $place = if (-not $p.Video) { Get-Place (Get-Web "$($p.Url)=d").Bytes }
       $text = @($p.Who, $when, $place | Where-Object { $_ }) -join "  $([char]0xB7)  "
       if ($p.Video) { $bytes = Get-Video $p.Url; $text = "video  $([char]0xB7)  $text" } else { $bytes = Add-Caption (Get-Web "$($p.Url)=w1920-h1920").Bytes $text }
-      # A temporary name first, so an interrupted transfer never looks finished.
-      [void](Invoke-Frame PUT "$Folder/$($p.Name).part" $bytes)
-      [void](Invoke-Frame MOVE "$Folder/$($p.Name).part" -Headers @{ Destination = "https://$Frame/webdav/$Folder/$($p.Name)"; Overwrite = 'T' })
+      Send-File "$Folder/$($p.Name)" $bytes
       Say "Sent: $text"
-      $sent++
+      $sent++; $Have += $p.Name
     } catch {
       if ("$_" -like '*over the limit*') { $skipped++; Say "Skipped $($p.Name): $_" }   # trying again soon wouldn't help
       else { $failed++; Say "FAILED $($p.Name): $_" }
     }
   }
   if (-not $OnlyAlbum) {
+    $there = @{}; foreach ($n in $Have) { if ($n) { $there[$n] = $true } }
+    $main = @($Albums.Keys | Where-Object { $Albums[$_] -ceq $Settings.Album })[0] -replace '\s', ' '
+    try { Update-Player $Lists $there $arrived $main } catch { $failed++; Say "FAILED to tell the frame what to play: $_" }   # before anything is removed
     $gone = @($Have | Where-Object { $_ -match '^\d{8}-\d{6}_[0-9a-f]{12}\.(jpg|mp4)(\.part)?$' -and -not $names[$_] })   # only names this script gives
     if ($Partial -and $gone) { Say 'Nothing removed this time, because not every album could be read in full.'; $gone = @() }
     foreach ($name in $gone) {
@@ -376,7 +522,8 @@ function Watch-Page {
     try {
       if ($Settings.Page) { $answer = Read-Page }
       $misses = 0; $step = 'frame'
-      $seen = if ($answer) { Get-Hash ($answer | ConvertTo-Json -Depth 5 -Compress) } else { 'no page' }
+      # With this script's own text in it, a new version syncs once too.
+      $seen = if ($answer) { Get-Hash ([IO.File]::ReadAllText($PSCommandPath) + ($answer | ConvertTo-Json -Depth 5 -Compress)) } else { 'no page' }
       $blind = -not $answer -or @($answer.albums | Where-Object { -not $_.sum }).Count
       $now = [long]([DateTime]::UtcNow - [datetime]'1970-01-01').TotalMinutes
       if ($seen -ne $last.Seen -or $now - $last.At -ge $(if ($blind -or -not $last.Clean) { 30 } else { 1440 })) {
@@ -471,7 +618,7 @@ function Install-Task {
   if ($Setup -or -not (Test-Path $SettingsFile)) { Start-Setup }
 
   Remove-Task
-  Get-ChildItem $updateDir, $logDir -File | Remove-Item   # start again from this copy, with a full sync
+  Get-ChildItem $updateDir, $logDir -File | Where-Object Name -ne 'arrived.txt' | Remove-Item   # start again from this copy, with a full sync, but keep what is new
   $target = Join-Path $InstallDir 'frame-sync.ps1'; $logFile = Join-Path $logDir 'frame-sync.log'
   if ($PSCommandPath -ne $target) { Copy-Item $PSCommandPath $target -Force }
   $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$target`" -Folder `"$Folder`" -UpdateUrl `"$UpdateUrl`" -Log `"$logFile`""
