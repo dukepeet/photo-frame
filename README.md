@@ -33,6 +33,47 @@ the downloaded file afterwards.
 | change the album, address, login or web page | `-Install -Setup` |
 | remove everything from the PC | `-Uninstall` |
 
+## Playing one album at a time
+
+Without this, Slideshow mixes the pictures of all albums. With it, the frame plays
+one album from its first picture to its last, then picks another, and shows the
+album's name in a corner.
+
+- The next album is picked by chance, the newer ones more often. One that has
+  played comes back only after half of the others.
+- After a restart it begins with a new pick, not where it left off.
+- The main album, the one given at setup, plays by months: each month counts as an
+  album.
+- New means new to the albums, not recently taken. A picture added today makes its
+  album, or its month of the main album, the newest.
+- About every fourth or fifth turn goes to highlights, **Friss válogatás**: up to
+  twenty pictures taken in the last 90 days, in date order, with the album each is
+  from. Each is from a different moment, and both the moments and the pictures are
+  picked by chance, so it is different every time. The more pictures were taken of a
+  moment, the likelier it is in. A moment ends when nobody takes a picture for half
+  an hour. With fewer than eight, there are no highlights. Videos over 30 seconds
+  stay out.
+
+The PC puts a page called `album-player.html` on the frame, with the list of what
+to play, and updates it when an album changes. The page looks for a new list every
+five minutes or so. The frame does the picking, so it works with the PC off too.
+
+To turn it on, in Slideshow's web interface:
+
+1. **Settings > Device settings**: turn on **Allow local API for web pages**, then
+   reload Slideshow. This lets the page tell Slideshow what to show. It lets any
+   other web page shown there do the same, so show only ones you trust.
+2. **Content**: add a **Single file**, `album-player.html`.
+3. **Playlists**: set the length of that content to 3600 seconds.
+4. **Screen layout**: add a small zone in the top left corner, for example 60% wide
+   and 5% high. Put it last in the list, so it is on top, and give it that playlist.
+
+Leave the main zone and its playlist for `album/*` as they are: that is what plays
+if the page ever stops. To go back to the mix, delete the small zone.
+
+With **Clear web cache on start** turned off, the frame also remembers over a
+restart what it has played, so it never begins with the same album twice running.
+
 ## A page for adding albums
 
 People open a link, paste an album's share link and press a button. Below that,

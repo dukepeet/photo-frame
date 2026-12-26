@@ -25,6 +25,12 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 ## Open
 
+- Playing one album at a time, tested only against stand-ins. On the frame, check
+  that `showFile` replaces what is on screen at once, that nothing from the mix
+  shows between two pictures or after a video, and that the page picks up a new
+  list when it reloads itself.
+- A video's length comes from Google's data, as Google-Photos-Toolkit reads it. Not
+  checked against a real album.
 - Tested only against stand-ins, not Google or the frame: albums longer than one
   page, videos, removal, the switches on the album page, and the PC putting its
   setup album on the page's list.
@@ -42,6 +48,17 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 ## Rejected
 
+- Mixing single pictures, with the new ones more often: without the rest of its
+  album, nobody knows what a picture shows.
+- Google's own highlights: they are made for each person's account, and the page
+  behind an album's share link doesn't mark the best pictures.
+- Slideshow's own playlists for whole albums: a playlist takes one file from each
+  of its contents in turn, not all of one and then the next.
+- Naming the files so that they play in the order wanted: every restart begins with
+  the same album until the PC renames them.
+- The PC telling the frame what to show next: nothing would play with the PC off.
+- The page showing the pictures and videos itself: Slideshow plays them already,
+  and the browser on Android 6 may not manage the videos.
 - Google's Photos APIs: since March 2025 they show an app only what it uploaded
   itself, or what someone picks by hand each time.
 - A Google login on the album page, to list people's own albums there: the APIs
