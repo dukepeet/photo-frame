@@ -26,12 +26,18 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 ## Open
 
 - Tested only against stand-ins, not Google or the frame: albums longer than one
-  page, videos, and removal.
+  page, videos, removal, and the switches on the album page.
 
 ## Rejected
 
 - Google's Photos APIs: since March 2025 they show an app only what it uploaded
   itself, or what someone picks by hand each time.
+- A Google login on the album page, to list people's own albums there: the APIs
+  above can't list them, so it would only show who added what.
+- Google's Ambient API, made for photo frames, where people choose the albums in
+  Google Photos itself: Google first has to accept the project as a partner, then
+  review it twice. Its get-started and media-items guides don't mention shared
+  albums or videos.
 - OpenPhotoFrame: it needs Android 7.0 or newer.
 - A shared Nextcloud folder: it needs a Nextcloud server.
 - A private GitHub repo for the album list and the log: people without GitHub

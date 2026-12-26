@@ -12,7 +12,7 @@ goes from the frame too.
 - A Windows 10 or 11 PC on the same network as the frame. Photos arrive while
   it is on and awake.
 - A Google Photos album with link sharing turned on.
-- Optional: a web page where anyone can add an album (below).
+- Optional: a web page where anyone can add an album or switch one off (below).
 
 ## Install
 
@@ -34,9 +34,11 @@ delete the downloaded file afterwards.
 
 ## A page for adding albums
 
-People open a link, paste an album's share link and press a button. They need no
-account and nothing installed. The page is in Hungarian, runs free on Google Apps
-Script, and keeps its list in a Google Sheet of yours.
+People open a link, paste an album's share link and press a button. Below that,
+every album on the list has a switch: off takes its photos from the frame, on
+brings them back. They need no account and nothing installed. The page is in
+Hungarian, runs free on Google Apps Script, and keeps its list in a Google Sheet
+of yours.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
@@ -47,10 +49,14 @@ Script, and keeps its list in a Google Sheet of yours.
    **Laptop** tab.
 5. Send the address, without the key, to whoever may add albums.
 
-The PC reads the list before each run, on top of the album given at setup. In the
-sheet, **Albumok** is the list: delete a row to take that album off the frame.
-**Napló** is the PC's log, updated when something
-changes and at least once a day while the PC is on.
+The PC reads the list before each run, on top of the album given at setup, which
+has no switch. In the sheet, **Albumok** is the list: `ki` in the last column means
+off, and deleting a row takes the album off the page as well. **Napló** is the PC's
+log, updated when something changes and at least once a day while the PC is on.
+
+When `album-page.gs` changes here, the page doesn't follow by itself: paste the new
+one over the old, save, then **Deploy > Manage deployments > Edit > New version**.
+The address, the key and the list stay.
 
 ## Updates
 
@@ -67,14 +73,15 @@ The installed copy itself only fetches and starts updates. Changes to
 - The albums are never changed. On the frame, only files this script put there are
   removed, 20 minutes or more after they went missing from the albums, and only
   when every album could be read in full. So an album that is emptied, or whose
-  link is turned off, stays on the frame until it is taken off the list.
+  link is turned off, stays on the frame until it is switched off or taken off the
+  list.
 - Videos are fetched as 720p MP4, or 360p if there is no 720p, up to 300 MB
   each. They have no caption, and Slideshow plays them in full.
 - The settings, with the login and the page's key, are stored encrypted on the PC,
   in a folder only administrators can open. They are never sent to this repo.
 - The task runs under Windows' restricted Local Service account.
-- Anyone with the page's address can put photos on the frame, and sees the names of
-  the albums there, but not their links.
+- Anyone with the page's address can put photos on the frame, switch any album on
+  or off, and sees the names of the albums, but not their links.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
 - Reading albums through their share links is unofficial. If Google changes the
