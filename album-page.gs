@@ -1,6 +1,6 @@
 /**
  * The web page where anyone adds a Google Photos album to the photo frame, opens
- * the main album to add single photos there, or switches an album off. It lives in
+ * one that is there to add single photos to it, or switches one off. It lives in
  * a Google Sheet: Extensions > Apps Script, paste this, then Deploy > New
  * deployment > Web app, execute as yourself, access for Anyone.
  * After changing this code: Deploy > Manage deployments > Edit > New version.
@@ -61,11 +61,11 @@ function look_() {   // brings the checksums up to date, for albums not read in 
   }
 }
 
-function read_(link) {   // an album's checksum, or why there is none
+function read_(link) {   // an album's checksum and its name on Google, or why there is none
   for (let left = 2; ; left--) {
     try {
-      const sum = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ids_(link).sort().join());
-      return { sum: 's' + Utilities.base64EncodeWebSafe(sum).slice(0, 12) };
+      const start = open_(link), sum = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ids_(start).sort().join());
+      return { sum: 's' + Utilities.base64EncodeWebSafe(sum).slice(0, 12), title: start.title };
     } catch (e) {
       if (e.gone || !left) return { gone: e.gone, error: e.message };
       Utilities.sleep(2000);
@@ -73,8 +73,8 @@ function read_(link) {   // an album's checksum, or why there is none
   }
 }
 
-function ids_(link) {   // the ids of everything in an album, read from its share page the way frame-sync.ps1 does it
-  let url = link, page, data;
+function open_(link) {   // an album's share page, read the way frame-sync.ps1 does it: the address it ends at, the album's name and the data with its start
+  let url = link, page;
   for (let hops = 0; hops < 6; hops++) {   // by hand, because a long album needs the address it ends at
     if (!/^https:\/\/photos\.(app\.goo\.gl|google\.com)\//.test(url)) throw new Error('a link nem a Google Fotókhoz vezet');
     page = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
@@ -83,14 +83,22 @@ function ids_(link) {   // the ids of everything in an album, read from its shar
     url = next;
   }
   if (page.getResponseCode() === 404) throw Object.assign(new Error('a link nem nyílik meg'), { gone: true });
-  const items = part => (Array.isArray(part[1]) ? part[1] : []).filter(i => Array.isArray(i) && String(i[0]).startsWith('AF1Qip')).map(i => i[0]);
   for (const m of page.getContentText().matchAll(/AF_initDataCallback\(\{key: 'ds:\d+'[\s\S]*?data:([\s\S]*?), sideChannel: \{\}\}\);<\/script>/g)) {
+    let data;
     try { data = JSON.parse(m[1]); } catch (e) { continue; }
-    if (Array.isArray(data) && data.length >= 4 && items(data).length) break;
-    data = null;
+    if (!Array.isArray(data) || data.length < 4 || !items_(data).length) continue;
+    const title = Array.isArray(data[3]) ? data[3][1] : '';
+    return { url, data, title: typeof title === 'string' ? tidy_(title) : '' };
   }
-  if (!data) throw new Error('nem látszik benne kép (' + page.getResponseCode() + ')');
-  const ids = items(data), seen = {};
+  throw new Error('nem látszik benne kép (' + page.getResponseCode() + ')');
+}
+
+function items_(part) {   // the ids in one part of an album
+  return (Array.isArray(part[1]) ? part[1] : []).filter(i => Array.isArray(i) && String(i[0]).startsWith('AF1Qip')).map(i => i[0]);
+}
+
+function ids_({ url, data }) {   // the ids of everything in an album, from what open_ gave
+  const ids = items_(data), seen = {};
   while (data[2]) {   // the page holds only the start of a long album
     const token = String(data[2]), at = url.match(/\/share\/([^/?#]+)[^#]*[?&]key=([^&#]+)/);
     if (!at || seen[token] || Object.keys(seen).length >= 200) throw new Error('a hosszú album vége nem olvasható');
@@ -98,7 +106,7 @@ function ids_(link) {   // the ids of everything in an album, read from its shar
     const ask = JSON.stringify([at[1], token, null, decodeURIComponent(at[2])]);
     const text = UrlFetchApp.fetch('https://photos.google.com/_/PhotosUi/data/batchexecute', { method: 'post', payload: { 'f.req': JSON.stringify([[['snAcKc', ask]]]) } }).getContentText();
     data = JSON.parse(JSON.parse(text.slice(text.indexOf('['))).find(row => row[1] === 'snAcKc')[2]);
-    ids.push(...items(data));
+    ids.push(...items_(data));
   }
   return ids;
 }
@@ -116,7 +124,14 @@ function take_(main) {   // puts the PC's setup album on the list. Only once, so
   } finally { lock.releaseLock(); }
 }
 
-function add(pasted, name) {   // called from the page
+function tidy_(name) { return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+
+function title(pasted) {   // called from the page: an album's name on Google, or nothing. What is wrong with a link, add() says
+  const link = (String(pasted).match(LINK) || [])[0];
+  try { return link ? open_(link).title : ''; } catch (e) { return ''; }
+}
+
+function add(pasted, name) {   // called from the page. Without a name, the album gets the one it has on Google
   const link = (String(pasted).match(LINK) || [])[0];
   if (!link) return { ok: false, text: /photos\.google\.com/.test(pasted)
     ? 'Ez a link csak neked nyílik meg. Az albumban nyomd meg a Megosztás gombot, és az ott létrehozott linket illeszd be.'
@@ -132,7 +147,7 @@ function add(pasted, name) {   // called from the page
       return { ok: true, text: 'Ez az album ki volt kapcsolva, most újra bekapcsoltam.', list: list() };
     }
     if (all.length >= 200) return { ok: false, text: 'Betelt a lista.' };
-    const label = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Album ' + (all.length + 1);
+    const label = tidy_(name) || read.title || 'Album ' + (all.length + 1);
     tab_('Albumok').appendRow([new Date(), "'" + label, link, 'be', read.sum || '', read.sum ? new Date() : 'Nem sikerült: ' + read.error]);
     SpreadsheetApp.flush();
     CacheService.getScriptCache().put(link.slice(-200), 'read', 1800);
@@ -156,9 +171,9 @@ function ask() {   // called from the page: a new value here changes the answer 
   return 'Rendben! A laptop pár percen belül megnézi az albumokat, ha be van kapcsolva.';
 }
 
-function list() {   // called from the page. The only link it sends is the main album's, the one given at the PC's setup
+function list() {   // called from the page. main marks the album given at the PC's setup
   const main = (String(tab_('Laptop').getRange(2, 2).getValue()).match(LINK) || [])[0];
-  return albums_().map(a => ({ row: a.row, name: a.name, on: a.on, link: a.link === main ? a.link : '' }));
+  return albums_().map(a => ({ row: a.row, name: a.name, on: a.on, link: a.link, main: a.link === main }));
 }
 
 function albums_() {   // an album is on unless Be/ki says "ki"; a link that is there twice counts once
@@ -197,44 +212,58 @@ const PAGE = `<!DOCTYPE html>
   button, .button { display: block; box-sizing: border-box; width: 100%; text-align: center; text-decoration: none; font: inherit; font-weight: 600; padding: .85rem; margin-top: 1.25rem; border: 0; border-radius: .5rem; background: #1a5fb4; color: #fff }
   button:disabled { opacity: .6 } #answer { min-height: 1.5em; margin-top: 1rem; font-weight: 600 } .good { color: #1b6e2e } .bad { color: #b3261e }
   ul li { border-top: 1px solid #8886 } li p { margin: 0 0 .75rem; font-size: .9rem } li p:empty { display: none }
-  li label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .75rem 0; font-weight: 400 } li label span { color: inherit; min-width: 0; overflow-wrap: anywhere }
+  li div { display: flex; align-items: center; gap: 1rem } li a { flex: 1; min-width: 0; padding: .75rem 0; overflow-wrap: anywhere } li a[href] { color: #1a5fb4 }
   li input { appearance: none; flex: none; width: 3rem; height: 1.75rem; margin: 0; padding: .2rem; border: 0; border-radius: 1rem; background: #888; cursor: pointer }
   li input::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform .15s }
   li input:checked { background: #1a5fb4 } li input:checked::before { transform: translateX(1.25rem) } li input:disabled { opacity: .6 }
-  @media (prefers-color-scheme: dark) { body { background: #181818; color: #eee } label span { color: #aaa } .good { color: #7ddc92 } .bad { color: #ff9d94 } li input:checked { background: #3584e4 } }
+  @media (prefers-color-scheme: dark) { body { background: #181818; color: #eee } label span { color: #aaa } .good { color: #7ddc92 } .bad { color: #ff9d94 } li a[href] { color: #99c1f1 } li input:checked { background: #3584e4 } }
 </style></head><body>
 <h1>Képek a képkeretre</h1>
 <section id="main" hidden><h2>Néhány kép</h2><p>Nyisd meg a közös albumot, és add hozzá a képeidet. Ehhez Google-fiók kell.</p><a id="open" class="button" target="_blank" rel="noopener">A közös album megnyitása</a></section>
 <h2>Egész album</h2>
 <ol><li>Nyisd meg az albumot a Google Fotókban.</li><li>Nyomd meg a <b>Megosztás</b> gombot, és másold ki a linket.</li><li>Illeszd be ide.</li></ol>
+<p>Az albumot innen bárki megnyithatja, aki ismeri ezt az oldalt, és képeket is tehet bele. Ha az utóbbit nem szeretnéd, az album megosztási beállításaiban kapcsold ki az <b>Együttműködés</b> lehetőséget.</p>
 <form id="form">
   <label>Az album linkje<input id="link" required autocomplete="off" inputmode="url" placeholder="https://photos.app.goo.gl/…"></label>
-  <label>Neve <span>(nem kötelező)</span><input id="name" maxlength="60" autocomplete="off" placeholder="pl. Balaton 2026"></label>
+  <label>Neve <span>(magától kitöltődik, átírhatod)</span><input id="name" maxlength="60" autocomplete="off" placeholder="pl. Balaton 2026"></label>
   <button id="send">Mehet a képkeretre</button>
 </form>
 <p id="answer" role="status"></p>
-<section id="have" hidden><h2>Albumok a képkereten</h2><p>Amit kikapcsolsz, lekerül a képkeretről, de a Google Fotókban megmarad.</p><p id="changed" role="status"></p><ul id="list"></ul>
+<section id="have" hidden><h2>Albumok a képkereten</h2><p>Nyomj egy album nevére, és add hozzá a képeidet. Ehhez Google-fiók kell.</p><p>Amit kikapcsolsz, lekerül a képkeretről, de a Google Fotókban megmarad.</p><p id="changed" role="status"></p><ul id="list"></ul>
 <p>Az új képek maguktól is elindulnak, nagyjából fél órán belül.</p><button id="ask">Új képek keresése most</button><p id="asked" role="status"></p></section>
 <script>
   const $ = id => document.getElementById(id);
   const make = (tag, inside) => { const el = document.createElement(tag); el.append(...inside); return el };
   const say = (text, good, where = $('answer')) => { where.textContent = text; where.className = good ? 'good' : 'bad' };
   const showMain = main => { $('main').hidden = !main.on; $('open').href = main.link };   // while it is off, what is added there wouldn't get to the frame
-  const show = list => { $('have').hidden = !list.length; $('list').replaceChildren(...list.map(line)); showMain(list.find(a => a.link) || { link: '' }) };
+  const show = list => { $('have').hidden = !list.length; $('list').replaceChildren(...list.map(line)); showMain(list.find(a => a.main) || { link: '' }) };
   const line = album => {
-    const box = make('input', []), note = make('p', []);
-    box.type = 'checkbox'; box.setAttribute('role', 'switch'); box.checked = album.on; note.setAttribute('role', 'status');
+    const box = make('input', []), note = make('p', []), name = make('a', [album.name]);
+    const open = on => { if (on) name.href = album.link; else name.removeAttribute('href') };   // only while it is on, like the main album's button
+    box.type = 'checkbox'; box.setAttribute('role', 'switch'); box.setAttribute('aria-label', album.name); box.checked = album.on; note.setAttribute('role', 'status');
+    name.target = '_blank'; name.rel = 'noopener'; open(album.on);
     box.onchange = () => {
       box.disabled = true; note.className = ''; note.textContent = 'Küldöm…';
       google.script.run
-        .withSuccessHandler(r => { box.disabled = false; if (r.ok) { say(r.text, true, note); if (album.link) showMain({ on: box.checked, link: album.link }) } else { show(r.list); say(r.text, false, $('changed')) } })
+        .withSuccessHandler(r => { box.disabled = false; if (r.ok) { say(r.text, true, note); open(box.checked); if (album.main) showMain({ on: box.checked, link: album.link }) } else { show(r.list); say(r.text, false, $('changed')) } })
         .withFailureHandler(() => { box.disabled = false; box.checked = !box.checked; say('Most nem sikerült. Próbáld újra egy perc múlva.', false, note) })
         .turn(album.row, album.name, box.checked);
     };
-    return make('li', [make('label', [make('span', [album.name]), box]), note]);
+    return make('li', [make('div', [name, box]), note]);
+  };
+  // The album's name on Google goes in the name field, unless something was typed there. filled is what was put there last.
+  const hint = $('name').placeholder; let timer, asked = 0, filled = '';
+  const cancel = () => { clearTimeout(timer); $('name').placeholder = hint; return ++asked };   // an answer still on its way is ignored
+  $('link').oninput = () => {
+    const mine = cancel(), link = $('link').value;
+    if ($('name').value === filled) $('name').value = '';
+    if (!link.includes('https://photos.')) return;
+    $('name').placeholder = 'Keresem a nevét…';
+    const fill = name => { if (mine !== asked) return; cancel(); if (!$('name').value) $('name').value = filled = name };
+    timer = setTimeout(() => google.script.run.withSuccessHandler(fill).withFailureHandler(() => fill('')).title(link), 400);
   };
   $('form').onsubmit = e => {
-    e.preventDefault(); $('send').disabled = true; $('answer').className = ''; $('answer').textContent = 'Küldöm…';
+    e.preventDefault(); cancel(); $('send').disabled = true; $('answer').className = ''; $('answer').textContent = 'Küldöm…';
     google.script.run
       .withSuccessHandler(r => { $('send').disabled = false; say(r.text, r.ok); if (r.list) show(r.list); if (r.ok) $('form').reset() })
       .withFailureHandler(() => { $('send').disabled = false; say('Most nem sikerült. Próbáld újra egy perc múlva.', false) })

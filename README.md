@@ -78,14 +78,17 @@ restart what it has played, so it never begins with the same album twice running
 
 People open a link and add photos in one of two ways: a button opens the main album,
 the one given at setup, for adding single photos there, or they paste the share link
-of an album of their own. Below that, every album on the list has a switch: off takes
-its photos from the frame, on brings them back. Another button checks the albums for
-new photos without waiting for the next half hour. The page is in Hungarian, runs free
-on Google Apps Script, and keeps its list in a Google Sheet of yours.
+of an album of their own. The page then fills in the album's name from Google Photos,
+which they can change. Below that is the list of albums. A name there opens the album,
+so people can add photos to each other's, and a switch next to it takes the album's
+photos from the frame or brings them back. Another button checks the albums for new
+photos without waiting for the next half hour. The page is in Hungarian, runs free on
+Google Apps Script, and keeps its list in a Google Sheet of yours.
 
-The page itself needs no account and nothing installed. Adding single photos to the
-main album needs a Google account, and **Collaborate** turned on in that album's sharing
-settings. While the main album is off, its button isn't there.
+The page itself needs no account and nothing installed. Adding single photos to an
+album needs a Google account, and works unless its owner has turned **Collaborate** off
+in the album's sharing settings. An album that is off can't be opened from the page,
+and while the main one is off, its button isn't there.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
@@ -139,8 +142,8 @@ The installed copy itself only fetches and starts updates. Changes to
   in a folder only administrators can open. They are never sent to this repo.
 - The task runs under Windows' restricted Local Service account.
 - Anyone with the page's address can put photos on the frame, switch any album on
-  or off, start a sync, and sees the names of the albums. The page gives out the main
-  album's link, but not the others'.
+  or off, start a sync, and open every album on the list, because the page gives out
+  their links. The page says so where albums are added.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
 - Reading albums through their share links is unofficial. If Google changes the

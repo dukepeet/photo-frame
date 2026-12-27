@@ -32,8 +32,9 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - A video's length comes from Google's data, as Google-Photos-Toolkit reads it. Not
   checked against a real album.
 - Tested only against stand-ins, not Google or the frame: albums longer than one
-  page, videos, removal, the switches and the main album's button on the album page,
-  and the PC putting its setup album on the page's list.
+  page, videos, removal, the switches, the main album's button, the links on the
+  list and the filled-in album name on the album page, and the PC putting its setup
+  album on the page's list.
 - On Google, the album page opens and takes the PC's log, so the key works. Adding
   an album there hasn't been tried.
 - Whether Google shows the page a shared album the way it shows it to a PC. The
@@ -78,8 +79,8 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - Opening the home network so the PC can be told to sync from outside: too much
   exposure for a photo frame, when the PC can ask the page every minute instead.
 - A CSV file in Drive for the checksums: the page would need access to all of Drive,
-  and it would be a second copy of the list. Publishing the sheet as CSV would show
-  the album links to anyone with its address.
+  and it would be a second copy of the list. Publishing the sheet as CSV wouldn't keep
+  them fresh: the page works them out when the PC asks it for the list.
 - Comparing the date of the latest photo instead of a checksum: an old photo added
   today doesn't move it, and neither do most deletions.
 - A timed trigger in Apps Script for the checksums: it needs one more permission and
