@@ -31,19 +31,26 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 ## Open
 
-- Private albums, not tried against Google yet. The plan: people share an album with
-  a Google account made for the frame, link sharing off, and the PC reads it signed
-  in as that account. The call it already uses for long albums then needs no link
-  key. The sign-in is made in a Firefox private window on any PC and reaches this one
-  through the album page, encrypted for it. The page can't read these albums, so the
-  PC looks for new photos itself, every 30 minutes.
-- What that plan depends on: how long a sign-in lasts outside a browser when it is
-  refreshed with Google's `RotateCookies` call, whether it works from another network
-  than it was made on, whether the albums shared with the account can be listed, and
-  whether photos, videos and originals download without the sign-in. A throwaway
-  script, `private-album-test.ps1`, tests all but the network by hand; the owner has
-  it, it isn't in the repo. If the sign-in doesn't last, next is a signed-in Chrome
-  that the script drives, but that has to run as a Windows user, not Local Service.
+- Private albums can be read, tested by hand against Google on 2026-12-27 with one
+  photo and one video, but nothing is built. The plan: people share an album with a
+  Google account made for the frame, link sharing off, and the PC reads it signed in
+  as that account. The call it already uses for long albums (`snAcKc`) then needs no
+  link key, and `Z5xsfc` lists the albums shared with the account. The sign-in is made
+  on any PC and reaches this one through the album page, encrypted for it. The page
+  can't read these albums, so the PC looks for new photos itself, every 30 minutes.
+- That sign-in is two sets of cookies from one Firefox private window: what
+  `photos.google.com` gets, and the `OSID` of `photos.fife.usercontent.google.com`,
+  where private pictures are. Each server gets only its own `OSID`. Without the second,
+  every download ends at a sign-in page. With both, photos come as `=w1920-h1920` and
+  as `=d`, which keeps the location. Videos come only as `=dv`: `=m22` and `=m18` are
+  refused with 403. Google's `RotateCookies` call renews the sign-in, which also held
+  when left alone for 59 minutes.
+- Still to find out about private albums: how long the sign-in lasts, whether it works
+  from another network than it was made on, and whether the frame plays the `=dv`
+  videos, likely bigger than 720p ones. A throwaway script, `private-album-test.ps1`,
+  tests the first by hand; the owner has it, it isn't in the repo. If the sign-in
+  doesn't last, next is a signed-in Chrome that the script drives, but that has to run
+  as a Windows user, not Local Service.
 - Playing one album at a time, tested only against stand-ins. On the frame, check
   that `showFile` replaces what is on screen at once, that nothing from the mix
   shows between two pictures or after a video, and that the page picks up a new
