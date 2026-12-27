@@ -1,8 +1,8 @@
 /**
- * The web page where anyone adds a Google Photos album to the photo frame, or
- * switches one off. It lives in a Google Sheet: Extensions > Apps Script, paste
- * this, then Deploy > New deployment > Web app, execute as yourself, access for
- * Anyone.
+ * The web page where anyone adds a Google Photos album to the photo frame, opens
+ * the main album to add single photos there, or switches an album off. It lives in
+ * a Google Sheet: Extensions > Apps Script, paste this, then Deploy > New
+ * deployment > Web app, execute as yourself, access for Anyone.
  * After changing this code: Deploy > Manage deployments > Edit > New version.
  *
  * The PC asks for the list every minute and syncs when the answer differs from the
@@ -156,7 +156,10 @@ function ask() {   // called from the page: a new value here changes the answer 
   return 'Rendben! A laptop pár percen belül megnézi az albumokat, ha be van kapcsolva.';
 }
 
-function list() { return albums_().map(a => ({ row: a.row, name: a.name, on: a.on })); }   // called from the page; never sends the links
+function list() {   // called from the page. The only link it sends is the main album's, the one given at the PC's setup
+  const main = (String(tab_('Laptop').getRange(2, 2).getValue()).match(LINK) || [])[0];
+  return albums_().map(a => ({ row: a.row, name: a.name, on: a.on, link: a.link === main ? a.link : '' }));
+}
 
 function albums_() {   // an album is on unless Be/ki says "ki"; a link that is there twice counts once
   return tab_('Albumok').getDataRange().getValues()
@@ -191,7 +194,7 @@ const PAGE = `<!DOCTYPE html>
   p, ol, ul { margin: .5rem 0 } ol { padding-left: 1.4rem } ul { padding: 0; list-style: none }
   label { display: block; margin-top: 1.1rem; font-weight: 600 } label span { font-weight: 400; color: #666 }
   input { box-sizing: border-box; width: 100%; font: inherit; padding: .7rem; margin-top: .3rem; border: 1px solid #888; border-radius: .5rem; background: transparent; color: inherit }
-  button { width: 100%; font: inherit; font-weight: 600; padding: .85rem; margin-top: 1.25rem; border: 0; border-radius: .5rem; background: #1a5fb4; color: #fff }
+  button, .button { display: block; box-sizing: border-box; width: 100%; text-align: center; text-decoration: none; font: inherit; font-weight: 600; padding: .85rem; margin-top: 1.25rem; border: 0; border-radius: .5rem; background: #1a5fb4; color: #fff }
   button:disabled { opacity: .6 } #answer { min-height: 1.5em; margin-top: 1rem; font-weight: 600 } .good { color: #1b6e2e } .bad { color: #b3261e }
   ul li { border-top: 1px solid #8886 } li p { margin: 0 0 .75rem; font-size: .9rem } li p:empty { display: none }
   li label { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .75rem 0; font-weight: 400 } li label span { color: inherit; min-width: 0; overflow-wrap: anywhere }
@@ -200,7 +203,9 @@ const PAGE = `<!DOCTYPE html>
   li input:checked { background: #1a5fb4 } li input:checked::before { transform: translateX(1.25rem) } li input:disabled { opacity: .6 }
   @media (prefers-color-scheme: dark) { body { background: #181818; color: #eee } label span { color: #aaa } .good { color: #7ddc92 } .bad { color: #ff9d94 } li input:checked { background: #3584e4 } }
 </style></head><body>
-<h1>Album a képkeretre</h1>
+<h1>Képek a képkeretre</h1>
+<section id="main" hidden><h2>Néhány kép</h2><p>Nyisd meg a közös albumot, és add hozzá a képeidet. Ehhez Google-fiók kell.</p><a id="open" class="button" target="_blank" rel="noopener">A közös album megnyitása</a></section>
+<h2>Egész album</h2>
 <ol><li>Nyisd meg az albumot a Google Fotókban.</li><li>Nyomd meg a <b>Megosztás</b> gombot, és másold ki a linket.</li><li>Illeszd be ide.</li></ol>
 <form id="form">
   <label>Az album linkje<input id="link" required autocomplete="off" inputmode="url" placeholder="https://photos.app.goo.gl/…"></label>
@@ -214,14 +219,15 @@ const PAGE = `<!DOCTYPE html>
   const $ = id => document.getElementById(id);
   const make = (tag, inside) => { const el = document.createElement(tag); el.append(...inside); return el };
   const say = (text, good, where = $('answer')) => { where.textContent = text; where.className = good ? 'good' : 'bad' };
-  const show = list => { $('have').hidden = !list.length; $('list').replaceChildren(...list.map(line)) };
+  const showMain = main => { $('main').hidden = !main.on; $('open').href = main.link };   // while it is off, what is added there wouldn't get to the frame
+  const show = list => { $('have').hidden = !list.length; $('list').replaceChildren(...list.map(line)); showMain(list.find(a => a.link) || { link: '' }) };
   const line = album => {
     const box = make('input', []), note = make('p', []);
     box.type = 'checkbox'; box.setAttribute('role', 'switch'); box.checked = album.on; note.setAttribute('role', 'status');
     box.onchange = () => {
       box.disabled = true; note.className = ''; note.textContent = 'Küldöm…';
       google.script.run
-        .withSuccessHandler(r => { box.disabled = false; if (r.ok) say(r.text, true, note); else { show(r.list); say(r.text, false, $('changed')) } })
+        .withSuccessHandler(r => { box.disabled = false; if (r.ok) { say(r.text, true, note); if (album.link) showMain({ on: box.checked, link: album.link }) } else { show(r.list); say(r.text, false, $('changed')) } })
         .withFailureHandler(() => { box.disabled = false; box.checked = !box.checked; say('Most nem sikerült. Próbáld újra egy perc múlva.', false, note) })
         .turn(album.row, album.name, box.checked);
     };

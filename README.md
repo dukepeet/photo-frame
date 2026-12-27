@@ -76,12 +76,16 @@ restart what it has played, so it never begins with the same album twice running
 
 ## A page for adding albums
 
-People open a link, paste an album's share link and press a button. Below that,
-every album on the list has a switch: off takes its photos from the frame, on
-brings them back. A button checks the albums for new photos without waiting for the
-next half hour. They need no account and nothing installed. The page is in
-Hungarian, runs free on Google Apps Script, and keeps its list in a Google Sheet
-of yours.
+People open a link and add photos in one of two ways: a button opens the main album,
+the one given at setup, for adding single photos there, or they paste the share link
+of an album of their own. Below that, every album on the list has a switch: off takes
+its photos from the frame, on brings them back. Another button checks the albums for
+new photos without waiting for the next half hour. The page is in Hungarian, runs free
+on Google Apps Script, and keeps its list in a Google Sheet of yours.
+
+The page itself needs no account and nothing installed. Adding single photos to the
+main album needs a Google account, and **Collaborate** turned on in that album's sharing
+settings. While the main album is off, its button isn't there.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
@@ -135,7 +139,8 @@ The installed copy itself only fetches and starts updates. Changes to
   in a folder only administrators can open. They are never sent to this repo.
 - The task runs under Windows' restricted Local Service account.
 - Anyone with the page's address can put photos on the frame, switch any album on
-  or off, start a sync, and sees the names of the albums, but not their links.
+  or off, start a sync, and sees the names of the albums. The page gives out the main
+  album's link, but not the others'.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
 - Reading albums through their share links is unofficial. If Google changes the

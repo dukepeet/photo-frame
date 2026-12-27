@@ -32,8 +32,8 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - A video's length comes from Google's data, as Google-Photos-Toolkit reads it. Not
   checked against a real album.
 - Tested only against stand-ins, not Google or the frame: albums longer than one
-  page, videos, removal, the switches on the album page, and the PC putting its
-  setup album on the page's list.
+  page, videos, removal, the switches and the main album's button on the album page,
+  and the PC putting its setup album on the page's list.
 - On Google, the album page opens and takes the PC's log, so the key works. Adding
   an album there hasn't been tried.
 - Whether Google shows the page a shared album the way it shows it to a PC. The
