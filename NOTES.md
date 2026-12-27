@@ -23,8 +23,27 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 - Captions name the city district, not just the city.
 
+## Wanted, not built yet
+
+- Albums without link sharing, still in Google Photos.
+- Nothing that needs someone at the PC, or as little as possible: code arrives as an
+  update, and what a person has to enter is entered somewhere else.
+
 ## Open
 
+- Private albums, not tried against Google yet. The plan: people share an album with
+  a Google account made for the frame, link sharing off, and the PC reads it signed
+  in as that account. The call it already uses for long albums then needs no link
+  key. The sign-in is made in a Firefox private window on any PC and reaches this one
+  through the album page, encrypted for it. The page can't read these albums, so the
+  PC looks for new photos itself, every 30 minutes.
+- What that plan depends on: how long a sign-in lasts outside a browser when it is
+  refreshed with Google's `RotateCookies` call, whether it works from another network
+  than it was made on, whether the albums shared with the account can be listed, and
+  whether photos, videos and originals download without the sign-in. A throwaway
+  script, `private-album-test.ps1`, tests all but the network by hand; the owner has
+  it, it isn't in the repo. If the sign-in doesn't last, next is a signed-in Chrome
+  that the script drives, but that has to run as a Windows user, not Local Service.
 - Playing one album at a time, tested only against stand-ins. On the frame, check
   that `showFile` replaces what is on screen at once, that nothing from the mix
   shows between two pictures or after a video, and that the page picks up a new
@@ -68,6 +87,14 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   Google Photos itself: Google first has to accept the project as a partner, then
   review it twice. Its get-started and media-items guides don't mention shared
   albums or videos.
+- For private albums, a sign-in copied out of Chrome or Edge: it is tied to the PC it
+  was made on, so only that browser can refresh it.
+- For private albums, the owner's own Google account: if Google objects to a script
+  using it, that is the account that gets locked.
+- For private albums, the phone app's protocol: its known client, gpmc, needs Python,
+  and it is one more undocumented protocol to keep up with.
+- A second script in the repo for the PC to run: the installed copy fetches only
+  `frame-sync.ps1`, and what it starts has no window to ask anything in.
 - OpenPhotoFrame: it needs Android 7.0 or newer.
 - A shared Nextcloud folder: it needs a Nextcloud server.
 - A private GitHub repo for the album list and the log: people without GitHub
