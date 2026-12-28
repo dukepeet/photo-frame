@@ -27,12 +27,12 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 
 ## Open
 
-- Albums without a share link. On Windows, against Google, these worked on 2026-12-28:
-  listing and reading two albums signed in, a photo with its caption, a video, and
-  closing and opening the lock for the sign-in. An album shared with the account was
-  in its list without anyone accepting it. Only against stand-ins: `-SignIn`, the way
-  of the sign-in through the page, the shared albums on the page's list, and all of it
-  in the background task, which runs as Local Service.
+- Albums without a share link worked on the frame's PC on 2026-12-28: `-SignIn` from
+  another PC and network, the way of the sign-in through the page, reading two shared
+  albums in the background task, and sending a photo with its caption and a video to
+  the frame. An album shared with the account was in its list without anyone accepting
+  it. Only against stand-ins: an album that is no longer shared, the end of a sign-in,
+  and an album marked as the main one.
 - How long that sign-in lasts. It held for over 11 hours, 9 of them without a renewal.
   Whether it can be renewed from another network than it was made on is open too;
   reading and downloading over a phone's hotspot worked.
