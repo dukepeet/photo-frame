@@ -6,18 +6,18 @@ the photo, when it was taken, and the nearest town.
 On a Windows 10 or 11 PC on the same network as the frame:
   powershell -ExecutionPolicy Bypass -File frame-sync.ps1 -Install
 
-That asks for an administrator's OK, the album link, the frame's address and its
-Slideshow login. Then it checks for new photos every 30 minutes, whoever is
-signed in, and keeps itself up to date from GitHub. It lives in
-C:\Program Files\frame-sync, which only administrators can open.
-  -Install -Setup  changes the album, address, login or web page
+That asks for an administrator's OK, the frame's address, its Slideshow login and
+the web page below or, without one, the link of an album. Then it checks for new
+photos every 30 minutes, whoever is signed in, and keeps itself up to date from
+GitHub. It lives in C:\Program Files\frame-sync, which only administrators can open.
+  -Install -Setup  changes the address, login, web page or album link
   -Uninstall       removes all of it
   -SignIn          signs the frame's Google account in, from any PC (see below)
   -Check           only reads the albums
   no option        syncs once, by hand
 
-With the web page in album-page.gs set up, the album given here goes on its list,
-anyone given its address can add more or switch any of them off, and the log is
+With the web page in album-page.gs set up, the albums are the ones on its list.
+Anyone given its address can add more or switch any of them off, and the log is
 copied to the Google Sheet behind it. The PC then asks the page every minute and
 syncs when its answer is new; the page watches the albums for new photos.
 
@@ -38,7 +38,7 @@ stops with an error and the frame keeps its photos. Town names: geonames.org, CC
 #>
 param(
   [switch]$Install, [switch]$Uninstall, [switch]$Setup, [switch]$SignIn, [switch]$Check,
-  [string]$Album  = '',   # share link; asked for if not given. When syncing: only this album
+  [string]$Album  = '',   # share link; asked for if there is no web page. When syncing: only this album
   [string]$Frame  = '',   # the frame's network address; asked for if not given
   [string]$Folder = 'album',
   [string]$UpdateUrl = 'https://raw.githubusercontent.com/dukepeet/photo-frame/main/frame-sync.ps1',
@@ -875,12 +875,6 @@ function Ask-Secret([string]$Question, [string]$Current) {
 
 function Start-Setup {
   $saved = Read-Settings
-  if (-not $Album) { $script:Album = Ask "Share link of a Google Photos album (- = none, only albums shared with the frame's Google account)" $saved.Album }
-  if ($Album -eq '-') { $script:Album = '' }
-  else {
-    if ($Album -notmatch "^$AlbumLink$") { throw "That isn't a Google Photos share link." }
-    Say "Album: $(Get-Count @(Read-Album $Album))"
-  }
   if (-not $Frame) { $script:Frame = Ask 'Network address of the frame, for example 192.168.1.50' $saved.Frame }
   if ($Frame -notmatch '^(?:https?://)?([^/:\s]+)(?::(\d+))?') { throw "That isn't a network address." }
   $script:Frame = $Matches[1] + ':' + $(if ($Matches[2] -and $Matches[2] -notin '80', '8080') { $Matches[2] } else { '8443' })
@@ -888,14 +882,20 @@ function Start-Setup {
   try { [void](Invoke-Frame OPTIONS '' -Ok 200, 204, 401, 404) } catch { if ("$_" -notlike '*rejected*') { throw } } finally { [FrameSync]::Learn = $false }
   [FrameSync]::Pin = [FrameSync]::Seen
   $user = Ask 'Slideshow user name' $(if ($saved.User) { $saved.User } else { 'admin' })
-  $script:Settings = [pscustomobject]@{ Album = $Album; Frame = $Frame; User = $user; Password = (Ask-Secret 'Slideshow password' $saved.Password); Pin = [FrameSync]::Pin; Page = ''; Key = '' }
+  $script:Settings = [pscustomobject]@{ Album = "$($saved.Album)"; Frame = $Frame; User = $user; Password = (Ask-Secret 'Slideshow password' $saved.Password); Pin = [FrameSync]::Pin; Page = ''; Key = '' }
   [void](Get-FrameFiles)   # stops here if the login is wrong
   $page = Ask 'Address of the web page for adding albums, ending in /exec (- = none)' $saved.Page
   if ($page -and $page -ne '-') {
     if ($page -notmatch $PageLink) { throw "That isn't the web page's address." }
     $Settings.Page = $page; $Settings.Key = Ask 'Key from the Laptop tab of its sheet' $saved.Key
     Say "Albums added on the web page: $(@((Invoke-Page).albums).Count)"
-  } elseif (-not $Album) { throw 'Without a share link, the web page is needed: it passes on the Google sign-in.' }
+  } elseif (-not $Album) { $script:Album = Ask 'Share link of the Google Photos album to show' $saved.Album }
+  # With a page, one saved from before is kept as it is, so that a page set up later gets it on its list.
+  if ($Album) {
+    if ($Album -notmatch "^$AlbumLink$") { throw "That isn't a Google Photos share link." }
+    Say "Album: $(Get-Count @(Read-Album $Album))"
+    $Settings.Album = $Album
+  } elseif (-not $Settings.Page) { throw 'Without the web page, a share link is needed.' }
   Save-Secret $SettingsFile $Settings
   Say 'Login works. Settings saved, encrypted.'
   if (-not (Test-Path $TownFile) -and (Read-Host 'Download the town list for place names, 11 MB from geonames.org? (y/n)') -eq 'y') {

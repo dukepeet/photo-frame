@@ -14,8 +14,8 @@ choose and the frame.
   it is on and awake.
 - A Google Photos album with link sharing turned on, or a Google account made for the
   frame, to share albums with (below).
-- A web page where anyone can add an album or switch one off (below). It is optional
-  if you only use link sharing.
+- A web page where anyone can add an album or switch one off (below). Set it up
+  before installing. Without it, the frame shows one album, by its share link.
 
 ## Install
 
@@ -25,15 +25,15 @@ Download `frame-sync.ps1` on the PC, open Slideshow on the frame, and run:
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\frame-sync.ps1" -Install
 ```
 
-It asks for an administrator's OK, the album link (`-` for none), the frame's address
-and its Slideshow login, and offers to download a list of towns for the captions. After
-that it checks for new photos every 30 minutes, whoever is signed in, and with the
-web page below it notices changes on the page within a minute or so. You can delete
-the downloaded file afterwards.
+It asks for an administrator's OK, the frame's address and its Slideshow login, and
+the web page's address and key (`-` for no page, and then an album's link). It offers
+to download a list of towns for the captions. After that it checks for new photos every
+30 minutes, whoever is signed in, and with the web page below it notices changes on the
+page within a minute or so. You can delete the downloaded file afterwards.
 
 | To | Run the same command with |
 |---|---|
-| change the album, address, login or web page | `-Install -Setup` |
+| change the address, login, web page or album link | `-Install -Setup` |
 | sign the frame's Google account in, from any PC | `-SignIn` |
 | remove everything from the PC | `-Uninstall` |
 
@@ -46,8 +46,8 @@ album's name in a corner.
 - The next album is picked by chance, the newer ones more often. One that has
   played comes back only after half of the others.
 - After a restart it begins with a new pick, not where it left off.
-- The main album, usually the one given at setup, plays by months: each month counts as an
-  album.
+- The main album, the one with `igen` under **Fő** in the sheet or the only one without
+  the page, plays by months: each month counts as an album.
 - New means new to the albums, not recently taken. A picture added today makes its
   album, or its month of the main album, the newest.
 - About every fourth or fifth turn goes to highlights, **Friss válogatás**: up to
@@ -117,8 +117,8 @@ To move an album that is on the frame by its link:
 ## A page for adding albums
 
 People open a link and add photos in one of two ways: a button opens the main album,
-the one given at setup, for adding single photos there, or they add an album of their
-own. If the frame has a Google account, a button copies its address and opens the
+the one marked in the sheet, for adding single photos there, or they add an album of
+their own. If the frame has a Google account, a button copies its address and opens the
 person's albums in Google Photos, to share one with it. The page also takes a share
 link. With a link, it fills in the album's name from Google Photos, which they can
 change. Below that is the list of albums. A name there opens the album, so people can
@@ -131,16 +131,19 @@ its list in a Google Sheet of yours.
 The page itself needs no account and nothing installed. Adding single photos to an
 album needs a Google account, and works unless its owner has turned **Collaborate** off
 in the album's sharing settings. An album that is off can't be opened from the page,
-and while the main one is off, its button isn't there.
+and while the main one is off, or none is marked, its button isn't there. If the main
+album has no share link, the button only opens it for the people it is shared with.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
 2. **Deploy > New deployment**, type **Web app**, execute as yourself, access for
    **Anyone** (not "Anyone with Google account"). Allow the access it asks for.
 3. Open the address you get, ending in `/exec`, once. The sheet now has four tabs.
-4. On the PC, run `-Install -Setup` and give it the address and the key from the
-   **Laptop** tab.
-5. Send the address, without the key, to whoever may add albums.
+4. On the PC, run `-Install`, or `-Install -Setup` if it is installed already, and give
+   it the address and the key from the **Laptop** tab.
+5. Add an album, or share one with the frame's account, and write `igen` under **Fő** in
+   its row in the sheet to make it the main one.
+6. Send the address, without the key, to whoever may add albums.
 
 The PC asks the page for the list every minute and syncs when something in it is new:
 an album added, switched or deleted, the button, or an album's checksum. The page
@@ -150,17 +153,17 @@ looks for new photos and albums itself, every 30 minutes. The PC also syncs once
 regardless, and tries again after 30 minutes if a sync didn't fully work. While the
 page can't be reached, nothing is added to the frame or removed from it.
 
-The album given at setup goes on the list once, as **Fő album**, with a switch like
-the rest; a different one given with `-Setup` joins it.
+If the PC had an album's link before it had the page, that album goes on the list once,
+as **Fő album**, with a switch like the rest. It is the main one until another has
+`igen`.
 
 Anyone with the page's address can use the switches, unless you keep them to some
 people (next section).
 
 In the sheet, **Albumok** is the list: `ki` under **Be/ki** means off, and deleting a
 row takes the album off the page as well, but one shared with the frame's account
-comes back while it is shared. `igen` under **Fő** makes that album the main one
-instead of the one given at setup. **Megnézve** says when the page last read the
-album, or why it couldn't. An album without a checksum still works: the PC then looks
+comes back while it is shared. `igen` under **Fő** makes that album the main one.
+**Megnézve** says when the page last read the album, or why it couldn't. An album without a checksum still works: the PC then looks
 for new photos itself, every 30 minutes. **Napló** is the PC's log, updated when
 something changes and at least once a day while the PC is on.
 

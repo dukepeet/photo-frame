@@ -93,6 +93,8 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - Tested only against stand-ins too: the checksums, the minute check, and the pause
   after a sync that didn't fully work. Not run at all: the changes to `-Install` and
   `-Uninstall` that go with them.
+- `-Install -Setup` asking for the page first, and for an album's link only without one:
+  run only against stand-ins in PowerShell 7, not on Windows.
 - The fallback from a version that crashes last passed on a draft from before the web
   page and removal were added. It wasn't re-run on what was pushed. The update itself
   works: the frame's PC took the version of 2026-12-28 on its own.
@@ -136,6 +138,8 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   to a script using it, that is the account that gets locked.
 - For albums without a share link, the phone app's protocol: its known client, gpmc,
   needs Python, and it is one more undocumented protocol to keep up with.
+- No album link at setup at all, not even without the page: an install without the page
+  gets its album from nowhere else.
 - A second script in the repo for the PC to run: the installed copy fetches only
   `frame-sync.ps1`, and what it starts has no window to ask anything in.
 - Sending the sign-in through the page as it is: it would stay in the sheet's version
