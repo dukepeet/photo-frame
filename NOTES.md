@@ -22,35 +22,32 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 ## Wanted as it is
 
 - Captions name the city district, not just the city.
-
-## Wanted, not built yet
-
-- Albums without link sharing, still in Google Photos.
-- Nothing that needs someone at the PC, or as little as possible: code arrives as an
-  update, and what a person has to enter is entered somewhere else.
+- Nothing needs someone at the PC, or as little as possible: code arrives as an update,
+  and what a person has to enter is entered somewhere else.
 
 ## Open
 
-- Private albums can be read, tested by hand against Google on 2026-12-27 with one
-  photo and one video, but nothing is built. The plan: people share an album with a
-  Google account made for the frame, link sharing off, and the PC reads it signed in
-  as that account. The call it already uses for long albums (`snAcKc`) then needs no
-  link key, and `Z5xsfc` lists the albums shared with the account. The sign-in is made
-  on any PC and reaches this one through the album page, encrypted for it. The page
-  can't read these albums, so the PC looks for new photos itself, every 30 minutes.
-- That sign-in is two sets of cookies from one Firefox private window: what
-  `photos.google.com` gets, and the `OSID` of `photos.fife.usercontent.google.com`,
-  where private pictures are. Each server gets only its own `OSID`. Without the second,
-  every download ends at a sign-in page. With both, photos come as `=w1920-h1920` and
-  as `=d`, which keeps the location. Videos come only as `=dv`: `=m22` and `=m18` are
-  refused with 403. Google's `RotateCookies` call renews the sign-in, which also held
-  when left alone for 59 minutes.
-- Still to find out about private albums: how long the sign-in lasts, whether it works
-  from another network than it was made on, and whether the frame plays the `=dv`
-  videos, likely bigger than 720p ones. A throwaway script, `private-album-test.ps1`,
-  tests the first by hand; the owner has it, it isn't in the repo. If the sign-in
-  doesn't last, next is a signed-in Chrome that the script drives, but that has to run
-  as a Windows user, not Local Service.
+- Albums without a share link. On Windows, against Google, these worked on 2026-12-28:
+  listing and reading two albums signed in, a photo with its caption, a video, and
+  closing and opening the lock for the sign-in. An album shared with the account was
+  in its list without anyone accepting it. Only against stand-ins: `-SignIn`, the way
+  of the sign-in through the page, the shared albums on the page's list, and all of it
+  in the background task, which runs as Local Service.
+- How long that sign-in lasts. It held for over 11 hours, 9 of them without a renewal.
+  Whether it can be renewed from another network than it was made on is open too;
+  reading and downloading over a phone's hotspot worked.
+- The picture server's own cookie, the `OSID` of `photos.fife.usercontent.google.com`: the
+  renewal doesn't touch it, so it may end sooner or later than the rest. The page then
+  asks for a new sign-in as well.
+- Whether the frame plays the videos from these albums. Google refuses `=m22` and
+  `=m18` there with 403, so they come as `=dv`, which is far bigger: 5.5 MB for 5
+  seconds, against 3.8 MB for 24 seconds of one by link. The address behind Google's
+  own Download button also gives the video, even without the sign-in, but probably as
+  uploaded, which the frame may not play.
+- Whether an album read by link and signed in gives its items the same ids. If not,
+  turning link sharing off for an album on the frame sends all of it again.
+- If the sign-in doesn't last: a signed-in Chrome that the script drives, but that has to
+  run as a Windows user, not Local Service.
 - Playing one album at a time, tested only against stand-ins. On the frame, check
   that `showFile` replaces what is on screen at once, that nothing from the mix
   shows between two pictures or after a video, and that the page picks up a new
@@ -94,14 +91,18 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   Google Photos itself: Google first has to accept the project as a partner, then
   review it twice. Its get-started and media-items guides don't mention shared
   albums or videos.
-- For private albums, a sign-in copied out of Chrome or Edge: it is tied to the PC it
-  was made on, so only that browser can refresh it.
-- For private albums, the owner's own Google account: if Google objects to a script
-  using it, that is the account that gets locked.
-- For private albums, the phone app's protocol: its known client, gpmc, needs Python,
-  and it is one more undocumented protocol to keep up with.
+- For albums without a share link, a sign-in copied out of Chrome or Edge: it is tied
+  to the PC it was made on, so only that browser can refresh it.
+- For albums without a share link, the owner's own Google account: if Google objects
+  to a script using it, that is the account that gets locked.
+- For albums without a share link, the phone app's protocol: its known client, gpmc,
+  needs Python, and it is one more undocumented protocol to keep up with.
 - A second script in the repo for the PC to run: the installed copy fetches only
   `frame-sync.ps1`, and what it starts has no window to ask anything in.
+- Sending the sign-in through the page as it is: it would stay in the sheet's version
+  history, readable for whoever can open the sheet.
+- Making the sign-in on the frame's PC, or over remote desktop: someone would have to go
+  there each time Google ends it.
 - OpenPhotoFrame: it needs Android 7.0 or newer.
 - A shared Nextcloud folder: it needs a Nextcloud server.
 - A private GitHub repo for the album list and the log: people without GitHub

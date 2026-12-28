@@ -3,7 +3,8 @@
 Copies new photos and videos from shared Google Photos albums to a photo frame.
 Photos get a caption: who added it, when it was taken, and the nearest town.
 People add to the albums; the frame shows them. What is taken out of an album
-goes from the frame too.
+goes from the frame too. Albums can be shared by link, or only with the people you
+choose and the frame.
 
 ## What you need
 
@@ -11,8 +12,10 @@ goes from the frame too.
   default password first.
 - A Windows 10 or 11 PC on the same network as the frame. Photos arrive while
   it is on and awake.
-- A Google Photos album with link sharing turned on.
-- Optional: a web page where anyone can add an album or switch one off (below).
+- A Google Photos album with link sharing turned on, or a Google account made for the
+  frame, to share albums with (below).
+- A web page where anyone can add an album or switch one off (below). It is optional
+  if you only use link sharing.
 
 ## Install
 
@@ -22,8 +25,8 @@ Download `frame-sync.ps1` on the PC, open Slideshow on the frame, and run:
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\frame-sync.ps1" -Install
 ```
 
-It asks for an administrator's OK, the album link, the frame's address and its
-Slideshow login, and offers to download a list of towns for the captions. After
+It asks for an administrator's OK, the album link (`-` for none), the frame's address
+and its Slideshow login, and offers to download a list of towns for the captions. After
 that it checks for new photos every 30 minutes, whoever is signed in, and with the
 web page below it notices changes on the page within a minute or so. You can delete
 the downloaded file afterwards.
@@ -31,6 +34,7 @@ the downloaded file afterwards.
 | To | Run the same command with |
 |---|---|
 | change the album, address, login or web page | `-Install -Setup` |
+| sign the frame's Google account in, from any PC | `-SignIn` |
 | remove everything from the PC | `-Uninstall` |
 
 ## Playing one album at a time
@@ -42,7 +46,7 @@ album's name in a corner.
 - The next album is picked by chance, the newer ones more often. One that has
   played comes back only after half of the others.
 - After a restart it begins with a new pick, not where it left off.
-- The main album, the one given at setup, plays by months: each month counts as an
+- The main album, usually the one given at setup, plays by months: each month counts as an
   album.
 - New means new to the albums, not recently taken. A picture added today makes its
   album, or its month of the main album, the newest.
@@ -74,21 +78,51 @@ if the page ever stops. To go back to the mix, delete the small zone.
 With **Clear web cache on start** turned off, the frame also remembers over a
 restart what it has played, so it never begins with the same album twice running.
 
+## Albums without a share link
+
+Anyone who has an album's share link can open it. To keep an album to the people you
+choose, turn link sharing off and share it with a Google account made for the frame,
+the way you would with a person. Nobody has to accept anything: the album is on the
+page's list and on the frame within half an hour or so.
+
+This needs the page for adding albums (next section). Then, once:
+
+1. Make a new Google account for the frame. Don't use your own: Google may lock an
+   account that a script uses.
+2. Share an album with it that has a photo in it.
+3. On any Windows PC with Firefox, not only the frame's, download `frame-sync.ps1` and run
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\frame-sync.ps1" -SignIn
+   ```
+
+   It asks for the page's address and the key from its sheet, and says what to do in
+   Firefox. The sign-in goes to the frame's PC through the page, locked so that only
+   that PC can open it. Chrome and Edge won't do: their sign-ins only work in the
+   browser itself.
+
+After that the page shows the account's address, for people to share their albums with.
+An album that is no longer shared with it goes from the list and the frame. If Google
+ends the sign-in, what is on the frame stays, the page says that a new one is needed,
+and step 3 makes it.
+
 ## A page for adding albums
 
 People open a link and add photos in one of two ways: a button opens the main album,
-the one given at setup, for adding single photos there, or they paste the share link
-of an album of their own. The page then fills in the album's name from Google Photos,
-which they can change. Below that is the list of albums. A name there opens the album,
-so people can add photos to each other's, and a switch next to it takes the album's
-photos from the frame or brings them back. Another button checks the albums for new
-photos without waiting for the next half hour. The page is in Hungarian, runs free on
-Google Apps Script, and keeps its list in a Google Sheet of yours.
+the one given at setup, for adding single photos there, or they add an album of their
+own. For that the page shows the address of the frame's Google account to share it
+with, if there is one, and also takes a share link. With a link, it fills in the
+album's name from Google Photos, which they can change. Below that is the list of
+albums. The name of one with a link opens it, so people can add photos to each
+other's, and a switch next to it takes the album's photos from the frame or brings
+them back. Another button checks the albums for new photos without waiting for the
+next half hour. The page is in Hungarian, runs free on Google Apps Script, and keeps
+its list in a Google Sheet of yours.
 
 The page itself needs no account and nothing installed. Adding single photos to an
 album needs a Google account, and works unless its owner has turned **Collaborate** off
-in the album's sharing settings. An album that is off can't be opened from the page,
-and while the main one is off, its button isn't there.
+in the album's sharing settings. An album that is off can't be opened from the page.
+The main one's button isn't there while it is off, or if it has no share link.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
@@ -99,21 +133,24 @@ and while the main one is off, its button isn't there.
    **Laptop** tab.
 5. Send the address, without the key, to whoever may add albums.
 
-The PC asks the page for the list every minute and syncs when something in it is
-new: an album added, switched or deleted, the button, or an album's checksum. The
-page works the checksums out from what is in each album, every half hour while the PC
-is asking. The PC also syncs once a day regardless, and tries again after 30 minutes
-if a sync didn't fully work. While the page can't be reached, nothing is added to the
-frame or removed from it.
+The PC asks the page for the list every minute and syncs when something in it is new:
+an album added, switched or deleted, the button, or an album's checksum. The page
+works the checksums out from what is in each album, every half hour while the PC is
+asking. It can't open albums without a share link, so with a Google sign-in the PC
+looks for new photos and albums itself, every 30 minutes. The PC also syncs once a day
+regardless, and tries again after 30 minutes if a sync didn't fully work. While the
+page can't be reached, nothing is added to the frame or removed from it.
 
 The album given at setup goes on the list once, as **Fő album**, with a switch like
 the rest; a different one given with `-Setup` joins it.
 
 In the sheet, **Albumok** is the list: `ki` under **Be/ki** means off, and deleting a
-row takes the album off the page as well. **Megnézve** says when the page last read
-the album, or why it couldn't. An album without a checksum still works: the PC then
-looks for new photos itself, every 30 minutes. **Napló** is the PC's log, updated
-when something changes and at least once a day while the PC is on.
+row takes the album off the page as well, but one shared with the frame's account
+comes back while it is shared. `igen` under **Fő** makes that album the main one
+instead of the one given at setup. **Megnézve** says when the page last read the
+album, or why it couldn't. An album without a checksum still works: the PC then looks
+for new photos itself, every 30 minutes. **Napló** is the PC's log, updated when
+something changes and at least once a day while the PC is on.
 
 When `album-page.gs` changes here, the page doesn't follow by itself: paste the new
 one over the old and save. Pick `list` at the top and press **Run**, in case it needs
@@ -136,17 +173,23 @@ The installed copy itself only fetches and starts updates. Changes to
   removed, and only when every album could be read in full. So an album that is
   emptied, or whose link is turned off, stays on the frame until it is switched off
   or taken off the list.
-- Videos are fetched as 720p MP4, or 360p if there is no 720p, up to 300 MB
-  each; bigger ones are skipped. They have no caption, and Slideshow plays them in full.
-- The settings, with the login and the page's key, are stored encrypted on the PC,
-  in a folder only administrators can open. They are never sent to this repo.
+- Videos are fetched as 720p MP4, or 360p if there is no 720p, up to 300 MB each;
+  bigger ones are skipped. From albums without a share link, Google only gives a
+  converted version, which can be bigger. They have no caption, and Slideshow plays
+  them in full.
+- The settings, with the login and the page's key, and the Google sign-in are stored
+  encrypted on the PC, in a folder only administrators can open. They are never sent to
+  this repo.
+- The Google sign-in gives access to the whole account, so use that account for nothing
+  else. To end it, sign the session out in the account, under **Security > Your devices**.
 - The task runs under Windows' restricted Local Service account.
 - Anyone with the page's address can put photos on the frame, switch any album on
-  or off, start a sync, and open every album on the list, because the page gives out
-  their links. The page says so where albums are added.
+  or off, start a sync, and open every album on the list that has a share link, because
+  the page gives those out. The page says so where they are added. Of the others it shows
+  only the names, and of the frame's Google account the address.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
-- Reading albums through their share links is unofficial. If Google changes the
+- Reading albums this way, by link or signed in, is unofficial. If Google changes the
   page, new items stop arriving until the script is updated.
 - The log on the PC is `C:\Program Files\frame-sync\log\frame-sync.log`.
 
