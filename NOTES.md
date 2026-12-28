@@ -33,6 +33,8 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   the frame. An album shared with the account was in its list without anyone accepting
   it. Only against stand-ins: an album that is no longer shared, the end of a sign-in,
   and an album marked as the main one.
+- The page opens an album without a share link by the address it has in the frame's
+  account. It was the same in another member's account, checked on one album.
 - How long that sign-in lasts. It held for over 11 hours, 9 of them without a renewal.
   Whether it can be renewed from another network than it was made on is open too;
   reading and downloading over a phone's hotspot worked.
@@ -48,6 +50,10 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   turning link sharing off for an album on the frame sends all of it again.
 - If the sign-in doesn't last: a signed-in Chrome that the script drives, but that has to
   run as a Windows user, not Local Service.
+- The login for the switches, tested only against a stand-in for Google: whether
+  Google takes the page's `/exec` address as a redirect URI, whether the page gets the
+  `code` it adds, and whether phones keep the login between visits. The page is in a
+  frame of another site there, and some browsers clear what such a frame keeps.
 - Playing one album at a time, tested only against stand-ins. On the frame, check
   that `showFile` replaces what is on screen at once, that nothing from the mix
   shows between two pictures or after a video, and that the page picks up a new
@@ -85,8 +91,17 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   and the browser on Android 6 may not manage the videos.
 - Google's Photos APIs: since March 2025 they show an app only what it uploaded
   itself, or what someone picks by hand each time.
-- A Google login on the album page, to list people's own albums there: the APIs
-  above can't list them, so it would only show who added what.
+- People's own albums listed on the page, each with a switch that shares it with the
+  frame: the APIs above can't list them, and since March 2025 they can't share an
+  album either. The way the frame signs in, each person would hand over their whole
+  account. A browser extension could do it, but not in the phone app, and everyone
+  would have to install it.
+- The switches at a second address that Google opens only for the script's owner
+  (**Only myself**): others need them too, and a script that runs as its owner isn't
+  told who the other visitors are.
+- The page running as the visitor, to know who it is: everyone would need access to
+  the sheet.
+- A secret address with the switches: whoever it is forwarded to has them.
 - Google's Ambient API, made for photo frames, where people choose the albums in
   Google Photos itself: Google first has to accept the project as a partner, then
   review it twice. Its get-started and media-items guides don't mention shared

@@ -110,25 +110,26 @@ and step 3 makes it.
 
 People open a link and add photos in one of two ways: a button opens the main album,
 the one given at setup, for adding single photos there, or they add an album of their
-own. For that the page shows the address of the frame's Google account to share it
-with, if there is one, and also takes a share link. With a link, it fills in the
-album's name from Google Photos, which they can change. Below that is the list of
-albums. The name of one with a link opens it, so people can add photos to each
-other's, and a switch next to it takes the album's photos from the frame or brings
+own. If the frame has a Google account, a button copies its address and opens the
+person's albums in Google Photos, to share one with it. The page also takes a share
+link. With a link, it fills in the album's name from Google Photos, which they can
+change. Below that is the list of albums. A name there opens the album, so people can
+add photos to each other's; one without a share link only opens for the people it is
+shared with. A switch next to it takes the album's photos from the frame or brings
 them back. Another button checks the albums for new photos without waiting for the
 next half hour. The page is in Hungarian, runs free on Google Apps Script, and keeps
 its list in a Google Sheet of yours.
 
 The page itself needs no account and nothing installed. Adding single photos to an
 album needs a Google account, and works unless its owner has turned **Collaborate** off
-in the album's sharing settings. An album that is off can't be opened from the page.
-The main one's button isn't there while it is off, or if it has no share link.
+in the album's sharing settings. An album that is off can't be opened from the page,
+and while the main one is off, its button isn't there.
 
 1. Make an empty [Google Sheet](https://sheets.new), open **Extensions > Apps
    Script**, replace what is there with [`album-page.gs`](album-page.gs) and save.
 2. **Deploy > New deployment**, type **Web app**, execute as yourself, access for
    **Anyone** (not "Anyone with Google account"). Allow the access it asks for.
-3. Open the address you get, ending in `/exec`, once. The sheet now has three tabs.
+3. Open the address you get, ending in `/exec`, once. The sheet now has four tabs.
 4. On the PC, run `-Install -Setup` and give it the address and the key from the
    **Laptop** tab.
 5. Send the address, without the key, to whoever may add albums.
@@ -144,6 +145,9 @@ page can't be reached, nothing is added to the frame or removed from it.
 The album given at setup goes on the list once, as **Fő album**, with a switch like
 the rest; a different one given with `-Setup` joins it.
 
+Anyone with the page's address can use the switches, unless you keep them to some
+people (next section).
+
 In the sheet, **Albumok** is the list: `ki` under **Be/ki** means off, and deleting a
 row takes the album off the page as well, but one shared with the frame's account
 comes back while it is shared. `igen` under **Fő** makes that album the main one
@@ -156,6 +160,29 @@ When `album-page.gs` changes here, the page doesn't follow by itself: paste the 
 one over the old and save. Pick `list` at the top and press **Run**, in case it needs
 a new permission, then **Deploy > Manage deployments > Edit > New version**. The
 address, the key and the list stay.
+
+## Switches only for some people
+
+With this, the switches only show for people who sign in with Google and are on a list.
+Everyone else still sees the albums and can add their own. The frame's own Google account
+is always on the list, and each person on it can add and remove others at the bottom of
+the page. The login only tells the page the person's address, and it is asked for again
+after 90 days.
+
+1. In the sheet's **Belépés** tab, put the page's address, ending in `/exec`, under
+   **Az oldal címe**, and your own Google address under **Ki kapcsolhat**. The others can
+   go below it, or be added on the page later.
+2. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), make a
+   project and press **Get started**. Give a name and your address, and choose
+   **External** as the audience.
+3. Under **Clients**, create one of type **Web application**. As its **Authorized redirect
+   URI**, add the page's address exactly as in the sheet.
+4. Copy its client ID and client secret to the **Belépés** tab. The switches are now
+   behind the login; clearing the client ID opens them to everyone again.
+5. Under **Audience**, press **Publish app**. It needs no review, because it only asks for
+   the address.
+
+Taking someone off the list works at once. The people on it see each other's addresses.
 
 ## Updates
 
@@ -183,10 +210,11 @@ The installed copy itself only fetches and starts updates. Changes to
 - The Google sign-in gives access to the whole account, so use that account for nothing
   else. To end it, sign the session out in the account, under **Security > Your devices**.
 - The task runs under Windows' restricted Local Service account.
-- Anyone with the page's address can put photos on the frame, switch any album on
-  or off, start a sync, and open every album on the list that has a share link, because
-  the page gives those out. The page says so where they are added. Of the others it shows
-  only the names, and of the frame's Google account the address.
+- Anyone with the page's address can put photos on the frame, switch any album on or
+  off unless that needs a login, start a sync, and open every album on the list that
+  has a share link, because the page gives those out. The page says so where they are
+  added. Of the others it shows the names, but they only open for the people they are
+  shared with. It also shows the address of the frame's Google account.
 - Anyone with the album link can see the album, and the exact location of its
   photos if location sharing is on.
 - Reading albums this way, by link or signed in, is unofficial. If Google changes the
