@@ -35,46 +35,67 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
   and an album marked as the main one.
 - The page opens an album without a share link by the address it has in the frame's
   account. It was the same in another member's account, checked on one album.
-- How long that sign-in lasts. It held for over 11 hours, 9 of them without a renewal.
-  Whether it can be renewed from another network than it was made on is open too;
-  reading and downloading over a phone's hotspot worked.
-- The picture server's own cookie, the `OSID` of `photos.fife.usercontent.google.com`: the
-  renewal doesn't touch it, so it may end sooner or later than the rest. The page then
-  asks for a new sign-in as well.
+- How long that sign-in lasts. On a test PC one held for 14 hours, renewed every 10
+  minutes but for 9 hours of sleep, and was still good. Whether the frame's PC can
+  renew one made on another network is open; reading and downloading with it worked
+  there on the first day. A refused renewal leaves no line in the log: the page asks
+  for a new sign-in once Google stops taking the old cookies.
+- `-SignIn` takes a sign-in made in Chrome or Edge without complaint, though it can't
+  be renewed. By another project's notes such a one carries the cookies
+  `__Secure-1PSIDRTS` and `__Secure-3PSIDRTS`; not seen here.
+- The picture server's own cookie, the `OSID` of `photos.fife.usercontent.google.com`.
+  Without it every picture ends at Google's sign-in form, and the script can't get
+  one: with the cookies that `photos.google.com` gets, Google's redirect for it, to
+  `accounts.google.com/ServiceLogin`, ends at that form too. So `-SignIn` asks for
+  headers twice. The same pictures asked of `lh3.googleusercontent.com`, where those
+  of link albums are, end there as well. The renewal doesn't touch this cookie, so it
+  may end sooner or later than the rest. The page then asks for a new sign-in as well.
 - Whether the frame plays the videos from these albums. Google refuses `=m22` and
-  `=m18` there with 403, so they come as `=dv`, which is far bigger: 5.5 MB for 5
-  seconds, against 3.8 MB for 24 seconds of one by link. The address behind Google's
-  own Download button also gives the video, even without the sign-in, but probably as
-  uploaded, which the frame may not play.
+  `=m18` there with 403, so they come as `=dv`, which is big: 5.4 MB for a 5-second
+  video that Google's own Download button gave as 3.0 MB, where 24 seconds by link
+  came to 3.7 MB. That button's address (the calls `VrseUb` and `pLFTfd`) works even
+  without the sign-in, but its video is probably as uploaded, which the frame may not
+  play. For a photo the address is at the picture server, and was refused without the
+  sign-in.
 - Whether an album read by link and signed in gives its items the same ids. If not,
   turning link sharing off for an album on the frame sends all of it again.
+- When an album leaves the list: when Google's list of the account's albums lacks it
+  and reading it fails too, whatever the reason. Google answers `[5]` in place of data
+  for a deleted album, seen once by hand; the script doesn't look for that. Only
+  albums that are on get that second look. So if Google's list came back short, one
+  that is off would lose its row, and be on again once the list is whole: seen against
+  stand-ins.
 - If the sign-in doesn't last: a signed-in Chrome that the script drives, but that has to
   run as a Windows user, not Local Service.
-- The login for the switches, tested only against a stand-in for Google: whether
-  Google takes the page's `/exec` address as a redirect URI, whether the page gets the
-  `code` it adds, and whether phones keep the login between visits. The page is in a
-  frame of another site there, and some browsers clear what such a frame keeps.
+- The login for the switches: whether phones keep it between visits. The page is in a
+  frame of another site there, and some browsers clear what such a frame keeps. Also
+  whether anyone but the Google project's owner gets in while it is in **Testing**:
+  Google's help says so for a login that only asks for the address. **Publish app** is
+  grey there until the Branding page is filled in.
+- The button that copies the frame's address and opens the person's albums: not tried
+  on a phone, where the link may open the Google Photos app.
 - Playing one album at a time, tested only against stand-ins. On the frame, check
   that `showFile` replaces what is on screen at once, that nothing from the mix
   shows between two pictures or after a video, and that the page picks up a new
   list when it reloads itself.
 - A video's length comes from Google's data, as Google-Photos-Toolkit reads it. Not
   checked against a real album.
-- Tested only against stand-ins, not Google or the frame: albums longer than one
-  page, videos, removal, the switches, the main album's button, the links on the
-  list and the filled-in album name on the album page, and the PC putting its setup
-  album on the page's list.
-- On Google, the album page opens and takes the PC's log, so the key works. Adding
-  an album there hasn't been tried.
+- Only tested against stand-ins, and not named in a log or report since: albums longer
+  than one page, removal, the main album's button, the links on the list and the
+  filled-in album name on the album page, and the PC putting its setup album on the
+  page's list.
+- The album page works on Google, with the login for the switches, and so does moving
+  an album off its share link: by the owner's report of 2026-12-28, which didn't say
+  what was tried one by one.
 - Whether Google shows the page a shared album the way it shows it to a PC. The
   **Megnézve** column answers it: a time means yes, `Nem sikerült` means no. If no,
   the PC reads the albums every 30 minutes and only the list and the button are quick.
 - Tested only against stand-ins too: the checksums, the minute check, and the pause
   after a sync that didn't fully work. Not run at all: the changes to `-Install` and
   `-Uninstall` that go with them.
-- An older installed copy updating itself, and the fallback from a version that
-  crashes, last passed on a draft from before the web page and removal were
-  added. They weren't re-run on what was pushed.
+- The fallback from a version that crashes last passed on a draft from before the web
+  page and removal were added. It wasn't re-run on what was pushed. The update itself
+  works: the frame's PC took the version of 2026-12-28 on its own.
 
 ## Rejected
 
@@ -102,6 +123,9 @@ AgfaPhoto APF1000WIFI, sold as a Frameo frame, 1280x800.
 - The page running as the visitor, to know who it is: everyone would need access to
   the sheet.
 - A secret address with the switches: whoever it is forwarded to has them.
+- The frame account's address written into the page's code, so that nobody can take it
+  off the list of people with the switches: the repo is public. The page takes it from
+  what the PC reports, and it can't be removed on the page.
 - Google's Ambient API, made for photo frames, where people choose the albums in
   Google Photos itself: Google first has to accept the project as a partner, then
   review it twice. Its get-started and media-items guides don't mention shared

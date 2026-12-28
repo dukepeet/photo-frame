@@ -106,6 +106,14 @@ An album that is no longer shared with it goes from the list and the frame. If G
 ends the sign-in, what is on the frame stays, the page says that a new one is needed,
 and step 3 makes it.
 
+To move an album that is on the frame by its link:
+
+1. Share it with the frame's account, and wait until it is on the page's list a second
+   time.
+2. If it is the main album, write `igen` under **Fő** in its new row in the sheet.
+3. Delete its old row, the one with the share link, in the sheet.
+4. Turn link sharing off in the album's options in Google Photos.
+
 ## A page for adding albums
 
 People open a link and add photos in one of two ways: a button opens the main album,
@@ -179,8 +187,10 @@ after 90 days.
    URI**, add the page's address exactly as in the sheet.
 4. Copy its client ID and client secret to the **Belépés** tab. The switches are now
    behind the login; clearing the client ID opens them to everyone again.
-5. Under **Audience**, press **Publish app**. It needs no review, because it only asks for
-   the address.
+
+The project can stay in **Testing**: by Google's
+[help](https://support.google.com/cloud/answer/15549945), the limits of that don't apply
+to a login that only asks for the address. The login link is below the list of albums.
 
 Taking someone off the list works at once. The people on it see each other's addresses.
 
